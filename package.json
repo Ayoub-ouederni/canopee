@@ -5,7 +5,14 @@
   "engines": {
     "node": ">=22"
   },
-  "scripts": {},
+  "scripts": {
+    "look": "node tools/look.mjs",
+    "verify": "scripts/verify.sh",
+    "deploy": "node tools/deploy.mjs",
+    "stories": "node tools/stories.mjs",
+    "extend": "node tools/extend.mjs",
+    "fetch": "node tools/build-demo-data.mjs"
+  },
   "dependencies": {
     "@stellar/stellar-sdk": "17.4.0"
   },

@@ -28,14 +28,15 @@ export async function findProducts(tile, date) {
     }),
   );
   // Values are only understood since processing version 05.00.
-  return found.flat().filter((name) => /_N05\d\d_/.test(name)).sort();
+  const usable = found.flat().filter((name) => /_N05\d\d_/.test(name));
+  return usable.sort((a, b) => a.slice(11).localeCompare(b.slice(11)));
 }
 
 /** The receipt that Copernicus signed when it made an image. */
 export async function fetchReceipt(product) {
   const saved = path.join(root, "cache", product, "trace.json");
   const traces = JSON.parse(
-    await cached(saved, () => bytes(`${TRACES}${product}.zip`)).then((data) => data.toString()),
+    await cached(saved, () => bytes(`${TRACES}${product}.SAFE.zip`)).then((data) => data.toString()),
   );
   const trace = traces.find(
     ({ event, signature }) => event === "CREATE" && signature.message.includes("_B8A_60m.jp2"),

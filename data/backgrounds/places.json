@@ -1,0 +1,26 @@
+{
+  "north": {
+    "latitude": -10.61405,
+    "longitude": -64.83856
+  },
+  "south": {
+    "latitude": -10.8196,
+    "longitude": -65.09709
+  },
+  "field": {
+    "latitude": -10.6959,
+    "longitude": -65.22207
+  },
+  "standing": {
+    "latitude": -10.61216,
+    "longitude": -64.83663
+  },
+  "lost": {
+    "latitude": -10.62354,
+    "longitude": -64.83834
+  },
+  "cut": {
+    "latitude": -10.82205,
+    "longitude": -65.09464
+  }
+}

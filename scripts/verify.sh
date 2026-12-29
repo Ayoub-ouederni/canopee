@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Checks the evidence of the demo with standard tools only: no code of this project is used.
+#
+#   1. The certificates of Copernicus come from the public web authority pinned in the contract.
+#   2. Copernicus signed the nine receipts, letter for letter.
+#   3. The receipt of 22 August 2026 contains the BLAKE3 hashes of the three original files.
+#
+# Needs openssl, and b3sum (https://github.com/BLAKE3-team/BLAKE3) or uv for the last part.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+failed=0
+check() { # check "what" command...
+  local what=$1; shift
+  if "$@" > "$work/log" 2>&1; then echo "  ok      $what"; else echo "  FAILED  $what"; sed 's/^/          /' "$work/log"; failed=1; fi
+}
+refuse() { # refuse "what" command...
+  local what=$1; shift
+  if "$@" > /dev/null 2>&1; then echo "  FAILED  $what"; failed=1; else echo "  ok      $what"; fi
+}
+
+echo "Certificates"
+openssl x509 -inform DER -in crates/core/src/authority.der -out "$work/authority.pem"
+openssl x509 -in "$work/authority.pem" -noout -subject | sed 's/^/  /'
+if openssl verify "$work/authority.pem" > /dev/null 2>&1; then
+  echo "  ok      this computer trusts the authority"
+else
+  echo "  --      no list of web authorities on this computer: compare the authority by hand"
+fi
+# The openssl of macOS has no -partial_chain: it goes up to the root authority of the computer.
+if openssl verify -help 2>&1 | grep -q partial_chain; then
+  chain=(-partial_chain -trusted "$work/authority.pem")
+else
+  chain=(-untrusted "$work/authority.pem")
+fi
+for der in data/certificates/*.der; do
+  name=$(basename "$der" .der)
+  openssl x509 -inform DER -in "$der" -out "$work/$name.pem"
+  # Some certificates have expired since they signed. Check each one on the day after it started.
+  start=${name#copernicus-}
+  day=$(date -u -d "$start + 1 day" +%s 2>/dev/null || date -u -j -v+1d -f %Y-%m-%d "$start" +%s)
+  check "$name was issued by the authority" \
+    openssl verify -attime "$day" "${chain[@]}" "$work/$name.pem"
+  check "$name belongs to trace.dataspace.copernicus.eu" sh -c \
+    "openssl x509 -in '$work/$name.pem' -noout -text | grep -q 'DNS:trace.dataspace.copernicus.eu'"
+  openssl x509 -in "$work/$name.pem" -noout -pubkey > "$work/$name.pub"
+done
+
+echo "Receipts"
+for folder in data/images/*/; do
+  day=$(basename "$folder")
+  name=$(grep -A3 "\"day\": \"$day\"" data/images/index.json | sed -n 's/.*"certificate": "\(.*\)\.der".*/\1/p')
+  check "receipt of $day, $name" \
+    openssl dgst -sha256 -verify "$work/$name.pub" -signature "$folder/receipt.sig" "$folder/receipt.txt"
+done
+sed 's/B8A/B8B/' data/images/20260822/receipt.txt > "$work/modified.txt"
+refuse "a receipt with one changed letter is refused" \
+  openssl dgst -sha256 -verify "$work/copernicus-2025-12-19.pub" \
+  -signature data/images/20260822/receipt.sig "$work/modified.txt"
+
+echo "Original files of 22 August 2026"
+if command -v b3sum > /dev/null; then
+  hash() { b3sum --no-names "$1"; }
+elif command -v uv > /dev/null; then
+  hash() { uv run -q --with blake3 python -c 'import blake3, sys; print(blake3.blake3(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
+else
+  echo "  --      install b3sum or uv to check the files"
+  exit $failed
+fi
+for file in data/originals/20260822/*.jp2; do
+  # In the receipt, the hash of a file comes just before its name.
+  check "$(basename "$file") is the file in the receipt" \
+    grep -qE "\"hash\":\"$(hash "$file")\",[^{}]*_$(basename "$file")\"" data/images/20260822/receipt.txt
+done
+
+[ $failed = 0 ] && echo "Everything is consistent."
+exit $failed
