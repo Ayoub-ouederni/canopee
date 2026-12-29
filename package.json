@@ -1,5 +1,8 @@
 {
   "name": "canopee",
+  "version": "0.1.0",
+  "description": "A Stellar contract that reads signed satellite images and pays while a forest stands",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -7,17 +10,19 @@
   },
   "scripts": {
     "start": "node serve.mjs",
-    "build": "tsc -p web && vite build web",
-    "format": "prettier --write sdk tools web/src tests serve.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:page": "node tests/page.mjs",
     "test:contracts": "cargo test --release --workspace",
-    "look": "node tools/look.mjs",
     "verify": "scripts/verify.sh",
+    "look": "node tools/look.mjs",
+    "study": "node tools/study.mjs",
+    "build": "tsc -p web && vite build web",
+    "build:contracts": "scripts/build.sh",
+    "format": "prettier --write sdk tools web/src tests serve.mjs && cargo fmt --all",
+    "fetch": "node tools/build-demo-data.mjs",
     "deploy": "node tools/deploy.mjs",
     "stories": "node tools/stories.mjs",
-    "extend": "node tools/extend.mjs",
-    "fetch": "node tools/build-demo-data.mjs"
+    "extend": "node tools/extend.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.4.0"
