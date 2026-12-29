@@ -1,0 +1,20 @@
+[package]
+name = "canopee-testkit"
+description = "Real evidence from `data/`, for the tests of the contracts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+canopee-core.workspace = true
+canopee-prover.workspace = true
+canopee-reader-interface.workspace = true
+soroban-sdk = { workspace = true, features = ["alloc", "testutils"] }
+
+[lints]
+workspace = true
