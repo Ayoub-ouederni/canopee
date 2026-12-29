@@ -1,0 +1,16 @@
+[package]
+name = "canopee-prover"
+description = "Picks the pieces of a satellite image that the contract needs to check one parcel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+canopee-core.workspace = true
+
+[dev-dependencies]
+blake3 = "1"
+
+[lints]
+workspace = true
