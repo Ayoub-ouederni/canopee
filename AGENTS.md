@@ -1,6 +1,6 @@
 # Canopée, for coding agents
 
-A Stellar contract opens signed Sentinel-2 images, looks at a parcel, and pays a community while its forest stands. Start with [README.md](README.md). The rules and the reasons for them are in [docs/design.md](docs/design.md).
+A Stellar contract opens signed Sentinel-2 images, looks at a parcel, and pays a community if its forest still stands. No oracle and no judge. Start with [README.md](README.md). The rules and the reasons for them are in [docs/design.md](docs/design.md).
 
 ## Run the demo
 
@@ -16,8 +16,8 @@ It needs Node 22 or newer, and nothing else: no install, no build, no environmen
 |---|---|---|
 | `npm run verify` | Signatures, certificates and hashes, with standard tools only | openssl, and b3sum or uv |
 | `npm test` | Proof maker and web server, offline, in a second | `npm ci` |
-| `npm run test:contracts` | 54 tests of the contracts on real images: cheats, thresholds, random stories, costs | Rust |
-| `npm run test:page` | Plays the whole page on the test network, in four minutes. `npm run test:page webkit` for the engine of Safari | `npm ci`, `npx playwright install chromium` |
+| `npm run test:contracts` | 58 tests of the contracts on real images: cheats, thresholds, random stories, costs | Rust |
+| `npm run test:page` | Plays the whole page on the test network, in about six minutes. `npm run test:page webkit` for the engine of Safari | `npm ci`, `npx playwright install chromium` |
 | `npm run look -- --latitude 43.36 --longitude 2.18 --day 20260819` | Asks the contract about any place on Earth, with an image that it downloads | `npm ci` |
 | `npm run study` | Measures false alarms on 22,763 parcels | `npm ci`, uv |
 
@@ -28,7 +28,7 @@ It needs Node 22 or newer, and nothing else: no install, no build, no environmen
 | `npm run build` | Builds `site/` from `web/` | `npm ci` |
 | `npm run build:contracts` | Builds `artifacts/*.wasm` and `sdk/prover.wasm`, and compares them with the network | Rust, stellar-cli 30.1.0 |
 | `npm run deploy` | Deploys new contracts and writes `deployments/testnet.json` | `npm ci` |
-| `npm run stories` | Plays the stories and the cheats. Run it after a new `deploy`: a lost forest stays lost | `npm ci` |
+| `npm run stories` | Plays the stories and the cheats. Run it after a new `deploy`: the contract remembers the lost forest, so the same story cannot start twice | `npm ci` |
 | `npm run extend` | Pays for the storage, so that the contracts stay readable for 180 days | `npm ci` |
 | `npx wrangler@4 deploy` | Puts the page online with `wrangler.jsonc`, on the free plan of Cloudflare | A Cloudflare account |
 | `npm run format` | Formats JavaScript, TypeScript and Rust | `npm ci`, Rust |
@@ -37,7 +37,7 @@ It needs Node 22 or newer, and nothing else: no install, no build, no environmen
 
 The commands that send transactions make their own test account, in `cache/account`. `--identity <name>` uses one of the Stellar command line.
 
-For an agreement about any forest: `npm run agree`, then `npm run look -- --agreement <identifier> --day 20260822 --send`, then `npm run settle -- --agreement <identifier>`. Without its options, each command says how to use it.
+For an agreement about any forest: `npm run agree`, then `npm run watch -- --agreement <identifier> --send` to bring the pictures that matter, or `npm run look -- --agreement <identifier> --day 20260822 --send` for one picture, then `npm run settle -- --agreement <identifier>`. Without its options, each command says how to use it.
 
 ## Where things are
 
