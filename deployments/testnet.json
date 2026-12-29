@@ -1,0 +1,108 @@
+{
+  "network": "testnet",
+  "rpc": [
+    "https://soroban-testnet.stellar.org",
+    "https://soroban-rpc.testnet.stellar.gateway.fm"
+  ],
+  "passphrase": "Test SDF Network ; September 2015",
+  "reader": {
+    "address": "CDX45VFHIQ4H4NMGM4VAJWF5D66ICHPDGHJSEI5AAXU34AQYNBMIR5OV",
+    "wasm_hash": "53887ff773aac0e51d47d4d9166beebc38e34cb2c678d6dcdbdc2e42c8378464",
+    "transaction": "2ad25fe8422c7b8b3a6b1b545f022dc10c4cffb2f929361a1288ecc473d42bdb"
+  },
+  "agreement": {
+    "address": "CCFWM74LWFQQN7R6D62MV66T6HZRQABG7XU4TPB23JTR5FGNU5VRJKFY",
+    "wasm_hash": "2a8ae994dd216cd355a469dffa9c3d059f15d817084f9a084ff63700c9ab6453",
+    "transaction": "6ea2e2070bf829c719a6aa5f0423fc2484d7c1f13297272c808a48762bb235c4"
+  },
+  "test_dollar": {
+    "address": "CAFTW7IQQSAJA5UUTGWAFTZH7OBLH7NEBV3LN74WEAZJNVW6JWNFAJFJ",
+    "wasm_hash": "3dcecc11e79f616e210a9a18b3e6fad92a7117d9f525e74dc7e0ec2abe6d2000",
+    "transaction": "675dca08c49d6112e87b4a0058db4426489a453d8a9487eb76a78f6789e3ceba"
+  },
+  "keys": [
+    {
+      "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+      "certificate": "copernicus-2023-05-16.der",
+      "transaction": "0d0bba63050c1abaeed1f50ccc57da2abe0c3174fbec65e20094cadacdd6f883"
+    },
+    {
+      "key": "e42de0673172415bd4911940b576d2a92e09c3ee51082fe9c1de683dc8db26b6",
+      "certificate": "copernicus-2024-07-09.der",
+      "transaction": "64515e6438cc749ee9d0029a7be6731fd841f64fc04e1a5a652c17de71310352"
+    },
+    {
+      "key": "4b736b4248936808d33ed0213f07c8bed7485757f3b968a1292313a074721e5a",
+      "certificate": "copernicus-2024-12-30.der",
+      "transaction": "a1dece9efd2f78102d642f29fcf8a555433b1949420eeb4916095296b263449e"
+    },
+    {
+      "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+      "certificate": "copernicus-2025-12-19.der",
+      "transaction": "47eaa5a81ee34f4cbd7484f3bf5c1db31d26217ed3f0e492baac5518a0c4cfd8"
+    }
+  ],
+  "references": [
+    {
+      "parcel": "standing",
+      "day": "20190807",
+      "transaction": "85a5acdf4816c7e26e1f84e4d6a7251521b7e8c717c9897d4f34865559a8d925"
+    },
+    {
+      "parcel": "standing",
+      "day": "20201010",
+      "transaction": "a55a99565c774f58e48fd1d45232b5e9e5941f5d457fabb99d0616b259c396e8"
+    },
+    {
+      "parcel": "standing",
+      "day": "20210717",
+      "transaction": "f2a2651210154622201e1c852d955c9a740b88bc6355de31bde19e08ab74b6d6"
+    },
+    {
+      "parcel": "lost",
+      "day": "20190807",
+      "transaction": "ffb403578fea855393297b735493f39a0188a78463f56f3e626c18f25123574b"
+    },
+    {
+      "parcel": "lost",
+      "day": "20201010",
+      "transaction": "ff2aacc299e7fb7943ffdd7017494ffb4aaa41bb27e81306393808fc1afaa069"
+    },
+    {
+      "parcel": "lost",
+      "day": "20210717",
+      "transaction": "29685f8129df975c380159ea9d944ca7e22763a0f0eac7e56f3c265f3431189d"
+    },
+    {
+      "parcel": "cut",
+      "day": "20190807",
+      "transaction": "51171f6be85cb5bff58cbd63776771160a145ff603192075ee751e77dff801be"
+    },
+    {
+      "parcel": "cut",
+      "day": "20210717",
+      "transaction": "17792e8bf6b27c73547d313f31d812d7aa0483d9f421266e4e147e2f4eb5831f"
+    },
+    {
+      "parcel": "cut",
+      "day": "20230722",
+      "transaction": "70c8175349902e1de3c616653d1f53049be323addd47c43e55610615149eb54f"
+    },
+    {
+      "parcel": "field",
+      "day": "20190807",
+      "transaction": "1fdf1e1e4dad923205dc12ccbe2681f0c1257bce2b50e1d7f648280d59a91f80"
+    },
+    {
+      "parcel": "field",
+      "day": "20210717",
+      "transaction": "234b73d5763484c09a556801dbb329c89b4dc477e7bc16c434647841cbc29dc4"
+    },
+    {
+      "parcel": "field",
+      "day": "20240716",
+      "transaction": "c3fe448e2eafe90b464a39c492f6d278ba4493dd97874e8ed59af45b0d972424"
+    }
+  ],
+  "deployed_at": "2026-12-29T06:56:33.514Z"
+}
