@@ -20,7 +20,7 @@
     "study": "node tools/study.mjs",
     "build": "tsc -p web && vite build web",
     "build:contracts": "scripts/build.sh",
-    "format": "prettier --write sdk tools web/src tests serve.mjs && cargo fmt --all",
+    "format": "prettier --write sdk tools web/src web/online tests serve.mjs && cargo fmt --all",
     "fetch": "node tools/build-demo-data.mjs",
     "deploy": "node tools/deploy.mjs",
     "stories": "node tools/stories.mjs",

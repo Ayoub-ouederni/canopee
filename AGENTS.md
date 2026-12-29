@@ -30,7 +30,10 @@ It needs Node 22 or newer, and nothing else: no install, no build, no environmen
 | `npm run deploy` | Deploys new contracts and writes `deployments/testnet.json` | `npm ci` |
 | `npm run stories` | Plays the stories and the cheats. Run it after a new `deploy`: a lost forest stays lost | `npm ci` |
 | `npm run extend` | Pays for the storage, so that the contracts stay readable for 180 days | `npm ci` |
+| `npx wrangler@4 deploy` | Puts the page online with `wrangler.jsonc`, on the free plan of Cloudflare | A Cloudflare account |
 | `npm run format` | Formats JavaScript, TypeScript and Rust | `npm ci`, Rust |
+
+`ADDRESS=https://… npm run test:page` plays a page that is already online.
 
 The commands that send transactions make their own test account, in `cache/account`. `--identity <name>` uses one of the Stellar command line.
 

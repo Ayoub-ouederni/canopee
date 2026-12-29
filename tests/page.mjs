@@ -2,13 +2,15 @@
  * Plays the whole page like a visitor, in a real browser and on the test network. It takes four
  * minutes, so `npm test` leaves it out: use `npm run test:page`, or `npm run test:page webkit`.
  *
- * The browser comes with `npx playwright install chromium`.
+ * The browser comes with `npx playwright install chromium`. With `ADDRESS=https://…`, it plays a page
+ * that is already online instead of the one of this folder.
  */
 import assert from "node:assert/strict";
 import * as browsers from "playwright";
 
 process.env.PORT ??= "4104";
-const { server } = await import("../serve.mjs");
+const { ADDRESS = `http://localhost:${process.env.PORT}/` } = process.env;
+const { server } = process.env.ADDRESS ? {} : await import("../serve.mjs");
 const name = process.argv[2] ?? "chromium";
 const browser = await browsers[name].launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -47,7 +49,7 @@ const money = async () => {
 };
 
 try {
-  await page.goto(`http://localhost:${process.env.PORT}/`);
+  await page.goto(ADDRESS);
   await step(
     "the cleared forest: the delivered map says green, the contract no forest",
     async () => {
@@ -151,5 +153,5 @@ try {
   console.log(`Every journey works in ${name}.`);
 } finally {
   await browser.close();
-  server.close();
+  server?.close();
 }

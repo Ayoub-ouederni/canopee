@@ -1,0 +1,15 @@
+{
+  // Puts the page online, on the free plan of Cloudflare: `npx wrangler@4 deploy`.
+  // To try it on this computer first: `npx wrangler@4 dev`.
+  "name": "canopee",
+  "main": "web/online/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node web/online/gather.mjs" },
+  "assets": { "directory": "dist" },
+  // Receipts per visitor and per minute. The page asks for one or two per picture.
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "4721", "simple": { "limit": 60, "period": 60 } },
+  ],
+}
