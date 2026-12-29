@@ -135,6 +135,13 @@ fn remembers_receipts() {
     evidence.origin = Origin::Recorded;
     assert_eq!(world.reader.observe(&evidence, &world.parcel(LOST)), first);
 
+    // A receipt that comes with a known image is still checked.
+    let mut modified = world.evidence(20260822, LOST);
+    if let Origin::Signed(receipt) = &mut modified.origin {
+        receipt.message.set(500, receipt.message.get_unchecked(500) ^ 1);
+    }
+    world.refuse(&modified, &world.parcel(LOST), ReaderError::ReceiptModified);
+
     // Another parcel of the same image does not need the receipt either.
     let mut other = world.evidence(20260822, STANDING);
     other.origin = Origin::Recorded;

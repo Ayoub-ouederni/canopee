@@ -114,6 +114,8 @@ pub enum AgreementError {
     InvalidTerms = 101,
     /// The reader stopped before the end, for lack of resources.
     ReaderFailed = 102,
+    /// The payer already created this agreement. Another nonce makes a new one.
+    AlreadyExists = 103,
 
     /// Fewer than three reference pictures.
     TooFewReferences = 110,

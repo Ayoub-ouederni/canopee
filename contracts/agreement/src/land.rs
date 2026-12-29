@@ -104,8 +104,7 @@ fn for_each_square(
             let columns = parcel.column.max(x)..right.min(x + SQUARE);
             let mut inside = (parcel.row.max(y)..bottom.min(y + SQUARE)).flat_map(|row| {
                 columns.clone().map(move |column| {
-                    let in_parcel =
-                        (row - parcel.row) * parcel.width + column - parcel.column;
+                    let in_parcel = (row - parcel.row) * parcel.width + column - parcel.column;
                     (in_parcel, (row - y) * SQUARE + column - x)
                 })
             });

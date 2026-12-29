@@ -20,9 +20,10 @@ mod types;
 use canopee_core::date;
 use canopee_reader_interface::{Evidence, Observation, Parcel, ReaderClient};
 use pixels::{judge, Pixels};
+use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{
-    contract, contractevent, contractimpl, contracttype, panic_with_error, Address, Bytes,
-    BytesN, Env, InvokeError, Symbol, Vec,
+    contract, contractevent, contractimpl, contracttype, panic_with_error, Address, Bytes, BytesN,
+    Env, InvokeError, Symbol, Vec,
 };
 pub use types::*;
 
@@ -43,9 +44,7 @@ const MAX_TIME: u64 = 366 * DAY_SECONDS;
 #[contracttype]
 enum Storage {
     Config,
-    /// Number of agreements.
-    Count,
-    Agreement(u32),
+    Agreement(BytesN<32>),
     /// What a picture shows of a parcel, by hash of their names.
     Sight(BytesN<32>),
     /// Lost pixels in a square of 16 x 16: tile, column and row of the square.
@@ -57,7 +56,7 @@ enum Storage {
 #[contractevent]
 pub struct Created {
     #[topic]
-    pub id: u32,
+    pub id: BytesN<32>,
     #[topic]
     pub payer: Address,
     #[topic]
@@ -71,7 +70,7 @@ pub struct Created {
 #[contractevent]
 pub struct Judged {
     #[topic]
-    pub id: u32,
+    pub id: BytesN<32>,
     pub verdict: Verdict,
     pub status: Status,
     pub deadline: u64,
@@ -80,7 +79,7 @@ pub struct Judged {
 #[contractevent]
 pub struct Settled {
     #[topic]
-    pub id: u32,
+    pub id: BytesN<32>,
     pub status: Status,
     pub to_community: i128,
     pub to_payer: i128,
@@ -90,7 +89,7 @@ pub struct Settled {
 #[contractevent]
 pub struct KeyAccepted {
     #[topic]
-    pub id: u32,
+    pub id: BytesN<32>,
     pub key: BytesN<32>,
 }
 
@@ -102,20 +101,24 @@ impl AgreementContract {
     pub fn __constructor(env: Env, reader: Address, shortest_answer_time: u64) {
         let config = Config { reader, shortest_answer_time };
         env.storage().instance().set(&Storage::Config, &config);
-        env.storage().instance().set(&Storage::Count, &0u32);
     }
 
-    /// Reads a picture of a parcel and keeps the result, to serve as a reference. Open to anyone.
+    /// Reads pictures of a parcel and keeps the results, to serve as references. Open to anyone.
+    /// Three pictures of 29 hectares fit in one transaction once the reader knows their receipts.
     pub fn record(
         env: Env,
         parcel: Parcel,
-        evidence: Evidence,
-    ) -> Result<Observation, AgreementError> {
+        evidence: Vec<Evidence>,
+    ) -> Result<Vec<Observation>, AgreementError> {
         keep_alive(&env);
-        let picture = Picture { product: evidence.product.clone(), key: evidence.key.clone() };
-        let seen = observe(&env, &evidence, &parcel)?;
-        land::record(&env, &parcel, &picture, &seen);
-        Ok(seen)
+        let mut observations = Vec::new(&env);
+        for evidence in evidence.iter() {
+            let picture = Picture { product: evidence.product.clone(), key: evidence.key.clone() };
+            let seen = observe(&env, &evidence, &parcel)?;
+            land::record(&env, &parcel, &picture, &seen);
+            observations.push_back(seen);
+        }
+        Ok(observations)
     }
 
     /// The forest that an agreement would protect with these references: one bit per pixel.
@@ -128,15 +131,21 @@ impl AgreementContract {
         land::forest(&env, &parcel, &references, first_day).map(|forest| forest.write(&env))
     }
 
-    /// Locks the money of the payer, pays the advance, and returns the number of the agreement.
-    pub fn create(env: Env, terms: Terms) -> Result<u32, AgreementError> {
+    /// Locks the money of the payer, pays the advance, and returns the identifier of the agreement.
+    ///
+    /// The identifier is a hash of the terms and of `nonce`, any number that tells apart several
+    /// agreements with the same terms. There is no shared counter: two people who create an
+    /// agreement at the same moment do not disturb each other.
+    pub fn create(env: Env, terms: Terms, nonce: u64) -> Result<BytesN<32>, AgreementError> {
         terms.payer.require_auth();
         keep_alive(&env);
         check(&terms, &config(&env))?;
         let forest = land::forest(&env, &terms.parcel, &terms.references, terms.first_day)?;
 
-        let id = Self::count(env.clone());
-        env.storage().instance().set(&Storage::Count, &(id + 1));
+        let id = env.crypto().sha256(&(terms.clone(), nonce).to_xdr(&env)).to_bytes();
+        if Self::agreement(env.clone(), id.clone()).is_some() {
+            return Err(AgreementError::AlreadyExists);
+        }
         let agreement = Agreement {
             created_at: env.ledger().timestamp(),
             status: Status::Waiting,
@@ -147,14 +156,14 @@ impl AgreementContract {
             accepted_keys: Vec::new(&env),
             terms,
         };
-        save(&env, id, &agreement);
+        save(&env, &id, &agreement);
 
         let terms = &agreement.terms;
         let advance = advance(terms);
         money::lock(&env, &terms.token, &terms.payer, terms.amount + terms.bounty);
         money::pay(&env, &terms.token, &terms.beneficiary, advance);
         Created {
-            id,
+            id: id.clone(),
             payer: terms.payer.clone(),
             beneficiary: terms.beneficiary.clone(),
             amount: terms.amount,
@@ -169,12 +178,12 @@ impl AgreementContract {
     /// `reporter` gets the bounty if the picture ends up proving a loss.
     pub fn submit(
         env: Env,
-        id: u32,
+        id: BytesN<32>,
         evidence: Evidence,
         reporter: Address,
     ) -> Result<Verdict, AgreementError> {
         keep_alive(&env);
-        let mut agreement = load(&env, id)?;
+        let mut agreement = load(&env, &id)?;
         if agreement.status.is_final() {
             return Err(AgreementError::AlreadySettled);
         }
@@ -233,16 +242,16 @@ impl AgreementContract {
             reporter,
         };
         agreement.verdicts.push_back(verdict.clone());
-        save(&env, id, &agreement);
+        save(&env, &id, &agreement);
         let (status, deadline) = (agreement.status, takes_effect(&agreement));
         Judged { id, verdict: verdict.clone(), status, deadline }.publish(&env);
         Ok(verdict)
     }
 
     /// Moves the money once the time to answer is over. Open to anyone.
-    pub fn settle(env: Env, id: u32) -> Result<Status, AgreementError> {
+    pub fn settle(env: Env, id: BytesN<32>) -> Result<Status, AgreementError> {
         keep_alive(&env);
-        let mut agreement = load(&env, id)?;
+        let mut agreement = load(&env, &id)?;
         if agreement.status.is_final() {
             return Err(AgreementError::AlreadySettled);
         }
@@ -259,7 +268,7 @@ impl AgreementContract {
         };
         // The new status is saved before any payment.
         agreement.status = status;
-        save(&env, id, &agreement);
+        save(&env, &id, &agreement);
         if status == Status::Lost {
             land::record_lost(&env, &terms.parcel, &Pixels::read(&agreement.lost));
             // The last picture is the one that opened the alert.
@@ -274,14 +283,14 @@ impl AgreementContract {
 
     /// Lets an agreement use pictures signed with a key that no certificate proves. Both sides must
     /// sign, so neither the payer nor the administrator of the reader can impose a key.
-    pub fn accept_key(env: Env, id: u32, key: BytesN<32>) -> Result<(), AgreementError> {
+    pub fn accept_key(env: Env, id: BytesN<32>, key: BytesN<32>) -> Result<(), AgreementError> {
         keep_alive(&env);
-        let mut agreement = load(&env, id)?;
+        let mut agreement = load(&env, &id)?;
         agreement.terms.payer.require_auth();
         agreement.terms.beneficiary.require_auth();
         if !agreement.accepted_keys.contains(&key) {
             agreement.accepted_keys.push_back(key.clone());
-            save(&env, id, &agreement);
+            save(&env, &id, &agreement);
             KeyAccepted { id, key }.publish(&env);
         }
         Ok(())
@@ -294,23 +303,20 @@ impl AgreementContract {
     }
 
     /// Keeps an agreement readable for 180 more days. Open to anyone, for long agreements.
-    pub fn keep_alive(env: Env, id: u32) -> Result<(), AgreementError> {
+    pub fn keep_alive(env: Env, id: BytesN<32>) -> Result<(), AgreementError> {
         keep_alive(&env);
-        load(&env, id).map(|_| keep_entry_alive(&env, &Storage::Agreement(id)))
+        load(&env, &id)?;
+        keep_entry_alive(&env, &Storage::Agreement(id));
+        Ok(())
     }
 
-    pub fn agreement(env: Env, id: u32) -> Option<Agreement> {
+    pub fn agreement(env: Env, id: BytesN<32>) -> Option<Agreement> {
         env.storage().persistent().get(&Storage::Agreement(id))
     }
 
     /// When the agreement can be settled if nothing new happens, in Unix time.
-    pub fn takes_effect(env: Env, id: u32) -> Result<u64, AgreementError> {
-        load(&env, id).map(|agreement| takes_effect(&agreement))
-    }
-
-    /// Number of agreements. They are numbered from zero.
-    pub fn count(env: Env) -> u32 {
-        env.storage().instance().get(&Storage::Count).unwrap()
+    pub fn takes_effect(env: Env, id: BytesN<32>) -> Result<u64, AgreementError> {
+        load(&env, &id).map(|agreement| takes_effect(&agreement))
     }
 
     pub fn credit(env: Env, token: Address, owner: Address) -> i128 {
@@ -349,11 +355,7 @@ fn advance(terms: &Terms) -> i128 {
 }
 
 /// Asks the reader what a picture shows. Its refusals keep their own names.
-fn observe(
-    env: &Env,
-    evidence: &Evidence,
-    parcel: &Parcel,
-) -> Result<Observation, AgreementError> {
+fn observe(env: &Env, evidence: &Evidence, parcel: &Parcel) -> Result<Observation, AgreementError> {
     match ReaderClient::new(env, &config(env).reader).try_observe(evidence, parcel) {
         Ok(Ok(seen)) => Ok(seen),
         Err(Ok(refusal)) => panic_with_error!(env, refusal),
@@ -404,13 +406,13 @@ fn config(env: &Env) -> Config {
     env.storage().instance().get(&Storage::Config).unwrap()
 }
 
-fn load(env: &Env, id: u32) -> Result<Agreement, AgreementError> {
-    let entry = Storage::Agreement(id);
+fn load(env: &Env, id: &BytesN<32>) -> Result<Agreement, AgreementError> {
+    let entry = Storage::Agreement(id.clone());
     env.storage().persistent().get(&entry).ok_or(AgreementError::UnknownAgreement)
 }
 
-fn save(env: &Env, id: u32, agreement: &Agreement) {
-    let entry = Storage::Agreement(id);
+fn save(env: &Env, id: &BytesN<32>, agreement: &Agreement) {
+    let entry = Storage::Agreement(id.clone());
     env.storage().persistent().set(&entry, agreement);
     keep_entry_alive(env, &entry);
 }

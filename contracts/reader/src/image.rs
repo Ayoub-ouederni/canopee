@@ -72,17 +72,20 @@ fn files(
     // The key is part of the entry. A key that the administrator added can therefore never replace
     // what a certified key signed.
     let entry = Storage::Image(evidence.product.clone(), evidence.key.clone());
-    let files = match (env.storage().persistent().get(&entry), &evidence.origin) {
-        (Some(files), _) => files,
-        (None, Origin::Recorded) => return Err(ReaderError::ReceiptNeeded),
-        (None, Origin::Signed(receipt)) => {
+    let known: Option<Files> = env.storage().persistent().get(&entry);
+    let files = match &evidence.origin {
+        Origin::Recorded => known.ok_or(ReaderError::ReceiptNeeded)?,
+        // A receipt is always checked, even when the image is known: evidence is all true or refused.
+        Origin::Signed(receipt) => {
             if product.acquired_on() > key.valid_until {
                 return Err(ReaderError::KeyExpired);
             }
             let files = check_receipt(env, receipt, product, key)?;
-            env.storage().persistent().set(&entry, &files);
-            let (key, product) = (evidence.key.clone(), evidence.product.clone());
-            ImageRecorded { key, product }.publish(env);
+            if known.is_none() {
+                env.storage().persistent().set(&entry, &files);
+                let (key, product) = (evidence.key.clone(), evidence.product.clone());
+                ImageRecorded { key, product }.publish(env);
+            }
             files
         }
     };

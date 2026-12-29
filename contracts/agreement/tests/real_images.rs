@@ -9,7 +9,7 @@ use canopee_test_dollar::{TestDollar, TestDollarClient};
 use canopee_testkit::{self as testkit, CUT, FIELD, LOST, STANDING};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::token::TokenClient;
-use soroban_sdk::{Address, Bytes, Env, InvokeError, Vec};
+use soroban_sdk::{Address, Bytes, BytesN, Env, InvokeError, Vec};
 
 const DAY: u64 = 86_400;
 const DOLLAR: i128 = 10_000_000;
@@ -58,11 +58,16 @@ impl World {
     /// Records the reference pictures of a parcel and returns their names.
     fn references(&self, parcel: &Parcel, days: &[u32]) -> Vec<Picture> {
         let mut references = Vec::new(&self.env);
+        let mut pictures = Vec::new(&self.env);
         for day in days {
             let evidence = testkit::evidence(&self.env, *day, parcel);
-            self.agreement.record(parcel, &evidence);
-            references.push_back(Picture { product: evidence.product, key: evidence.key });
+            references.push_back(Picture {
+                product: evidence.product.clone(),
+                key: evidence.key.clone(),
+            });
+            pictures.push_back(evidence);
         }
+        assert_eq!(self.agreement.record(parcel, &pictures).len(), days.len() as u32);
         references
     }
 
@@ -85,10 +90,10 @@ impl World {
         }
     }
 
-    fn submit(&self, id: u32, day: u32, who: &Address) -> Result<Verdict, Refusal> {
-        let parcel = self.agreement.agreement(&id).unwrap().terms.parcel;
+    fn submit(&self, id: &BytesN<32>, day: u32, who: &Address) -> Result<Verdict, Refusal> {
+        let parcel = self.agreement.agreement(id).unwrap().terms.parcel;
         let evidence = testkit::evidence(&self.env, day, &parcel);
-        self.agreement.try_submit(&id, &evidence, who).map(Result::unwrap)
+        self.agreement.try_submit(id, &evidence, who).map(Result::unwrap)
     }
 
     fn wait(&self, seconds: u64) {
@@ -107,19 +112,19 @@ const EARLY: [u32; 3] = [20190807, 20201010, 20210717];
 #[test]
 fn pays_for_a_standing_forest() {
     let world = world();
-    let id = world.agreement.create(&world.terms(STANDING, &EARLY, (20260101, 20260930)));
+    let id = world.agreement.create(&world.terms(STANDING, &EARLY, (20260101, 20260930)), &0);
     assert_eq!(world.balances(), [8_950, 200, 0, 850]);
 
-    let verdict = world.submit(id, 20260822, &world.neighbour).unwrap();
+    let verdict = world.submit(&id, 20260822, &world.neighbour).unwrap();
     assert!(verdict.is_standing);
     assert_eq!((verdict.expected, verdict.clear, verdict.forest), (81, 81, 81));
     assert_eq!(world.agreement.try_settle(&id), Err(Ok(AgreementError::TooEarly)));
 
     // A second picture of the forest is welcome and does not delay the payment.
     world.wait(9 * DAY);
-    assert!(world.submit(id, 20260904, &world.village).unwrap().is_standing);
+    assert!(world.submit(&id, 20260904, &world.village).unwrap().is_standing);
     world.wait(DAY);
-    assert_eq!(world.submit(id, 20250904, &world.fund), Err(Ok(AgreementError::TooLate)));
+    assert_eq!(world.submit(&id, 20250904, &world.fund), Err(Ok(AgreementError::TooLate)));
     assert_eq!(world.agreement.settle(&id), Status::Paid);
     assert_eq!(world.balances(), [9_000, 1_000, 0, 0]);
     assert_eq!(world.agreement.try_settle(&id), Err(Ok(AgreementError::AlreadySettled)));
@@ -129,13 +134,13 @@ fn pays_for_a_standing_forest() {
 fn refunds_a_lost_forest_and_remembers_it() {
     let world = world();
     let terms = world.terms(LOST, &EARLY, (20260101, 20260930));
-    let id = world.agreement.create(&terms);
-    let verdict = world.submit(id, 20260822, &world.neighbour).unwrap();
+    let id = world.agreement.create(&terms, &0);
+    let verdict = world.submit(&id, 20260822, &world.neighbour).unwrap();
     assert!(!verdict.is_standing);
     assert_eq!((verdict.expected, verdict.clear, verdict.forest), (81, 81, 1));
 
     // The next picture is no answer: the forest is still missing.
-    let answer = world.submit(id, 20260904, &world.village);
+    let answer = world.submit(&id, 20260904, &world.village);
     assert_eq!(answer, Err(Ok(AgreementError::AlreadyReported)));
     assert_eq!(world.agreement.try_settle(&id), Err(Ok(AgreementError::TooEarly)));
     world.wait(10 * DAY);
@@ -143,26 +148,26 @@ fn refunds_a_lost_forest_and_remembers_it() {
     assert_eq!(world.balances(), [9_750, 200, 50, 0]);
 
     // The old pictures still show a forest, but this land cannot be sold twice.
-    assert_eq!(world.agreement.try_create(&terms), Err(Ok(AgreementError::NotAForest)));
+    assert_eq!(world.agreement.try_create(&terms, &0), Err(Ok(AgreementError::NotAForest)));
     let shifted = world.terms((LOST.0 + 1, LOST.1 - 1), &EARLY, (20260101, 20260930));
-    assert_eq!(world.agreement.try_create(&shifted), Err(Ok(AgreementError::NotAForest)));
+    assert_eq!(world.agreement.try_create(&shifted, &0), Err(Ok(AgreementError::NotAForest)));
     let lost: u32 = world.agreement.lost(&terms.parcel).iter().map(u8::count_ones).sum();
     assert_eq!(lost, 80);
     // The forest next to it is not affected.
     let next = world.terms(STANDING, &EARLY, (20260101, 20260930));
-    assert!(world.agreement.try_create(&next).is_ok());
+    assert!(world.agreement.try_create(&next, &0).is_ok());
 }
 
 #[test]
 fn a_good_photo_does_not_hide_a_later_loss() {
     let world = world();
     let references = [20190807, 20210717, 20230722];
-    let id = world.agreement.create(&world.terms(CUT, &references, (20250901, 20260831)));
-    assert!(world.submit(id, 20250904, &world.village).unwrap().is_standing);
+    let id = world.agreement.create(&world.terms(CUT, &references, (20250901, 20260831)), &0);
+    assert!(world.submit(&id, 20250904, &world.village).unwrap().is_standing);
     world.wait(9 * DAY);
 
     // One day before the payment, a neighbour brings the picture that the village left out.
-    let verdict = world.submit(id, 20260822, &world.neighbour).unwrap();
+    let verdict = world.submit(&id, 20260822, &world.neighbour).unwrap();
     assert!(!verdict.is_standing);
     assert_eq!(world.agreement.agreement(&id).unwrap().status, Status::Alert);
     world.wait(DAY);
@@ -178,7 +183,7 @@ fn a_field_is_not_a_forest() {
     // One picture shows this farmland as 100 % forest. That is why there must be three.
     let mut terms = world.terms(FIELD, &[20240716], (20260101, 20260930));
     let refuse = |terms: &Terms, error| {
-        assert_eq!(world.agreement.try_create(terms), Err(Ok(error)));
+        assert_eq!(world.agreement.try_create(terms, &0), Err(Ok(error)));
     };
     refuse(&terms, AgreementError::TooFewReferences);
     terms.references = world.references(&terms.parcel, &[20190807, 20210717, 20240716]);
@@ -192,9 +197,9 @@ fn a_field_is_not_a_forest() {
 #[test]
 fn clouds_decide_nothing() {
     let world = world();
-    let id = world.agreement.create(&world.terms(STANDING, &EARLY, (20260101, 20261031)));
+    let id = world.agreement.create(&world.terms(STANDING, &EARLY, (20260101, 20261031)), &0);
     // Without the check of clouds, this picture would show that half of the forest is gone.
-    let verdict = world.submit(id, 20261004, &world.fund);
+    let verdict = world.submit(&id, 20261004, &world.fund);
     assert_eq!(verdict, Err(Ok(AgreementError::NoDecision)));
     let agreement = world.agreement.agreement(&id).unwrap();
     assert_eq!((agreement.status, agreement.verdicts.len()), (Status::Waiting, 0));
@@ -210,7 +215,7 @@ fn clouds_decide_nothing() {
 #[test]
 fn refusals_of_the_reader_keep_their_name() {
     let world = world();
-    let id = world.agreement.create(&world.terms(LOST, &EARLY, (20260101, 20260930)));
+    let id = world.agreement.create(&world.terms(LOST, &EARLY, (20260101, 20260930)), &0);
     let good = testkit::evidence(&world.env, 20260822, &world.parcel(LOST));
     let refused = |evidence, error: ReaderError| {
         let result = world.agreement.try_submit(&id, &evidence, &world.village);
@@ -232,7 +237,7 @@ fn refusals_of_the_reader_keep_their_name() {
     let elsewhere = testkit::evidence(&world.env, 20260822, &world.parcel(CUT));
     refused(elsewhere, ReaderError::WrongImageTile);
 
-    assert_eq!(world.submit(id, 20250904, &world.fund), Err(Ok(AgreementError::OutsidePeriod)));
+    assert_eq!(world.submit(&id, 20250904, &world.fund), Err(Ok(AgreementError::OutsidePeriod)));
     assert_eq!(world.agreement.agreement(&id).unwrap().verdicts.len(), 0);
     assert!(world.agreement.try_submit(&id, &good, &world.village).is_ok());
 }

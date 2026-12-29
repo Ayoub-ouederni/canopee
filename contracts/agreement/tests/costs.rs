@@ -3,7 +3,7 @@
 //! `cargo test -p canopee-agreement --test costs -- --nocapture` prints the table.
 
 use canopee_agreement::{AgreementContractClient, Picture, Terms};
-use canopee_reader_interface::ReaderClient;
+use canopee_reader_interface::{Origin, ReaderClient};
 use canopee_testkit::{self as testkit, LOST};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::token::StellarAssetClient;
@@ -42,13 +42,19 @@ fn every_step_fits_in_one_transaction() {
 
     let parcel = testkit::parcel(&env, LOST);
     let mut references = Vec::new(&env);
+    let mut pictures = Vec::new(&env);
     for day in [20190807, 20201010, 20210717] {
-        let evidence = testkit::evidence(&env, day, &parcel);
-        agreement.record(&parcel, &evidence);
-        step(&format!("reference of {day}"));
-        references.push_back(Picture { product: evidence.product, key: evidence.key });
+        let mut evidence = testkit::evidence(&env, day, &parcel);
+        ReaderClient::new(&env, &reader).observe(&evidence, &parcel);
+        step(&format!("first use of image {day}"));
+        references
+            .push_back(Picture { product: evidence.product.clone(), key: evidence.key.clone() });
+        evidence.origin = Origin::Recorded;
+        pictures.push_back(evidence);
     }
-    let id = agreement.create(&Terms {
+    agreement.record(&parcel, &pictures);
+    step("three references");
+    let terms = Terms {
         payer,
         beneficiary: village,
         token,
@@ -61,7 +67,8 @@ fn every_step_fits_in_one_transaction() {
         answer_time: 60,
         search_time: 60,
         parcel: parcel.clone(),
-    });
+    };
+    let id = agreement.create(&terms, &0);
     step("create");
     agreement.submit(&id, &testkit::evidence(&env, 20260822, &parcel), &reporter);
     step("submit a picture");
