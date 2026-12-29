@@ -5,7 +5,10 @@ import cells
 
 SIDE, PARCEL = cells.SIDE, cells.PARCEL
 FAR = 1 << 20
-CONTROL = ("21MYS",)  # a whole region that the rule was never tuned on
+PAIRS = ["2019-2020", "2021-2022", "2023-2024", "2025-2026"]
+#: The rule for one pixel of a photo, against its own mean on the references: it still stands if its
+#: index fell by less than the first, it is lost if it fell by more than the second.
+STILL, GONE = 0.10, 0.30
 
 
 def day(text):
@@ -50,8 +53,7 @@ class Region:
         self.place = np.repeat(np.arange(len(places)), 25)
         self.photo_days = np.array([day(d) for d in photo["days"]])
         self.index, self.clear = flat(parcels(photo["index"])), flat(parcels(photo["clear"]))
-        files = [np.load(f) for f in sorted(folder.glob(f"radar-{tile}-{band}-20??-20??.npz"))
-                 if f.stem[-9:] in ("2019-2021", "2023-2024", "2025-2026")]
+        files = [np.load(folder / f"radar-{tile}-{band}-{pair}.npz") for pair in PAIRS]
         self.radar_dates = np.concatenate([f["days"] for f in files])
         self.satellites = np.concatenate([f["satellites"] for f in files])
         self.radar_days = np.array([day(d) for d in self.radar_dates])
@@ -61,6 +63,10 @@ class Region:
         # As in the contract: a pixel counts if it is clear and forest on the three references.
         self.forest = ((self.index[:, old] > 0.45) & self.clear[:, old]).all(1)
         self.known = self.forest.mean(1) >= 0.9
+        usual = np.where(self.clear[:, old], self.index[:, old], np.nan)
+        fall = np.nanmean(usual, 1)[:, None] - self.index
+        self.still = self.clear & (fall <= STILL)
+        self.gone = self.clear & (fall >= GONE)
         self.references = self.radar_days < start
 
     def state(self, when):

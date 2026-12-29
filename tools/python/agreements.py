@@ -1,106 +1,103 @@
-"""Plays whole agreements on real parcels, with two sides that each bring their best images.
+"""Plays whole agreements on real parcels, pixel by pixel, with the rule of the contract.
 
-A watcher brings every image that shows a loss, the village every image that shows the forest. An
-alert is over if an image of the next 35 days answers it. At the end of the year, an open alert means
-lost, one image of the forest means paid, and no answer at all means that the fund is refunded.
+- A pixel is lost if a photo of the year shows it gone, unless an image of the next 30 days answers:
+  a photo that shows the pixel standing, or the radar for the whole parcel. The radar cannot answer
+  if a second photo shows the pixel gone in the next 60 days.
+- A pixel is paid if it is not lost and an image of the last 90 days of the year, or of the 30 days
+  after it, shows it standing.
+
+`watched`: someone brings every loss. Otherwise the village brings its best images and nobody looks.
+The study has one photo and one radar image per month. The real satellites take five times more.
 
 Usage: uv run --no-project --with numpy --with rasterio agreements.py <folder> <tile:side> ...
 """
-import collections
 import pathlib
 import sys
+import warnings
 
 import numpy as np
 
-from radar_study import LOST, STANDING, play
+from radar_study import LOST, PASSES, STANDING, Radar, references
+from study_data import day
 
-ANSWER = 35
-
-
-def looks(lines):
-    """The looks at each parcel in each agreement, in order."""
-    found = collections.defaultdict(list)
-    for line in lines:
-        found[int(line["parcel"]), int(line["year"])].append(line)
-    return found
+ANSWER, AGAIN, LATE = 31, 62, 90
+RULES = {
+    "photo alone": (None, None),
+    "photo, and the radar can answer": (STANDING, None),
+    "the same, and the radar can accuse": (STANDING, LOST),
+}
 
 
-def end_of(year):
-    return int((np.datetime64(f"{year + 1}-08-01") - np.datetime64("2000-01-01")).astype(int))
+class Year:
+    """What the satellites saw of the parcels during one agreement, and what the maps say."""
+
+    def __init__(self, radar, year, side):
+        region = radar.region
+        self.start, self.end = day(f"{year}0801"), day(f"{year + 1}0801")
+        gone = (region.lost > 0) & (region.lost <= self.start)
+        early = (region.lost > self.start) & (region.stood < self.start - 40)
+        whole = region.known & ~((gone | early | region.burnt) & region.forest).any(1)
+        if side != "all":
+            whole &= region.side == int(side)
+        intact = (region.untouched.mean(1) == 1) & ~region.burnt.any(1)
+        cut = whole & (region.state(self.end - 30)[0] >= 0.4)
+        chosen = np.flatnonzero((whole & intact) | cut)
+        self.cut, self.remains = cut[chosen], 1 - region.state(self.end)[0][chosen]
+        self.forest = region.forest[chosen]
+        photos = np.flatnonzero((region.photo_days >= self.start) & (region.photo_days < self.end + ANSWER))
+        self.days = region.photo_days[photos]
+        self.still, self.gone = (seen[np.ix_(chosen, photos)] for seen in (region.still, region.gone))
+        self.looks = []
+        judged = np.flatnonzero((radar.days >= self.start) & (radar.days < self.end + 100))
+        for at in range(len(judged) - PASSES + 1):
+            passes = judged[at : at + PASSES]
+            first, middle, last = radar.days[passes]
+            known = references(radar.days, self.start, middle)
+            if last - first <= 100 and known:
+                self.looks.append((first, last, radar.change(known, passes, region.forest)[chosen]))
+
+    def paid(self, low, high, watched):
+        """Share of the forest of each parcel that is paid."""
+        lost, proved = np.zeros_like(self.forest), np.zeros_like(self.forest)
+        for at in np.flatnonzero(self.days >= self.end - LATE):
+            proved |= self.still[:, at]
+        stood = [(first, change <= low) for first, _, change in self.looks] if low else []
+        for first, standing in stood:
+            if self.end - LATE <= first < self.end + ANSWER:
+                proved |= standing[:, None]
+        accused = [(when, self.gone[:, at]) for at, when in enumerate(self.days) if when < self.end]
+        if high:
+            whole = lambda change: np.repeat((change > high)[:, None], self.forest.shape[1], 1)
+            accused += [(last, whole(change)) for _, last, change in self.looks if last < self.end]
+        for when, pixels in accused if watched else []:
+            again = self.between(self.gone, when, AGAIN)
+            answered = self.between(self.still, when, ANSWER)
+            for first, standing in stood:
+                if when < first <= when + ANSWER:
+                    answered |= standing[:, None] & ~again
+            lost |= pixels & ~answered
+        return (proved & ~lost & self.forest).sum(1) / self.forest.sum(1)
+
+    def between(self, seen, when, delay):
+        return seen[:, (self.days > when) & (self.days <= when + delay)].any(1)
 
 
-def outcome(series, rule, watched=True):
-    end = end_of(int(series[0]["year"]))
-    alerts, stands = [], []
-    for line in series:
-        photo, change, when = int(line["photo"]), float(line["change"]), int(line["day"])
-        if when >= end + ANSWER:
-            continue
-        if when < end and watched:
-            alerts += [(when, kind) for kind in rule.losses(photo, change)]
-        stands += [(when, kind) for kind in rule.standings(photo, change)]
-    for when, kind in alerts:
-        if not any(0 <= day - when <= ANSWER and rule.answers(kind, by) for day, by in stands):
-            return "lost"
-    inside = {kind for day, kind in stands if end - rule.late <= day < end}
-    return "paid" if rule.enough(inside) else "refunded"
-
-
-class Rule:
-    """Photo and radar. `strict` is what the radar needs to answer a loss that a photo shows."""
-
-    def __init__(self, name, low, high, strict, photo=True, radar=True, needs_both=False, late=366):
-        self.late = late
-        self.name, self.low, self.high, self.strict = name, low, high, strict
-        self.photo, self.radar, self.needs_both = photo, radar, needs_both
-
-    def losses(self, photo, change):
-        return ["photo"] * (self.photo and photo == 1) + ["radar"] * (self.radar and change > self.high)
-
-    def standings(self, photo, change):
-        found = ["photo"] * (self.photo and photo == 0)
-        found += ["radar"] * (self.radar and change <= self.low)
-        return found + ["surely"] * (self.radar and change <= self.strict)
-
-    def answers(self, loss, by):
-        # Each satellite can correct itself. To correct a photo, the radar must be very sure.
-        return by == loss or (loss == "photo" and by == "surely") or (loss == "radar" and by == "photo" and not self.needs_both)
-
-    def enough(self, kinds):
-        return {"photo", "radar"} <= kinds if self.needs_both else bool({"photo", "radar"} & kinds)
-
-
-def report(lines, rules):
-    games = looks(lines)
-    print(f"{'':42} kept: paid refunded  lost | cut, watched: paid refunded  lost | cut, nobody watches: paid")
-    for rule in rules:
-        count = collections.defaultdict(collections.Counter)
-        for (_, year), series in games.items():
-            truths = [int(line["truth"]) for line in series]
-            if 0 in truths:
-                count["kept"][outcome(series, rule)] += 1
-                continue
-            cut_on = min((line["day"] - line["age"] for line in series if line["truth"] == 1), default=1 << 30)
-            if cut_on < end_of(year) - 30:
-                count["cut"][outcome(series, rule)] += 1
-                count["alone"][outcome(series, rule, False)] += 1
-        share = lambda who, what: f"{count[who][what] / max(sum(count[who].values()), 1):7.1%}"
-        print(f"{rule.name:42} " + " | ".join(
-            " ".join(share(who, what) for what in ("paid", "refunded", "lost")[: 1 if who == "alone" else 3])
-            for who in ("kept", "cut", "alone")), f"  ({sum(count['kept'].values())}, {sum(count['cut'].values())})")
-
-
-RULES = [
-    Rule("photo alone, as today", 0, 99, 0, radar=False),
-    Rule("photo alone, proof in the last 90 days", 0, 99, 0, radar=False, late=90),
-    Rule("radar alone, proof in the last 90 days", STANDING, LOST, STANDING, photo=False, late=90),
-    Rule("photo and radar", STANDING, LOST, STANDING),
-    Rule("photo and radar, proof in the last 90 days", STANDING, LOST, STANDING, late=90),
-]
+def main(folder, regions):
+    for name in regions:
+        tile, side = name.split(":")
+        radar = Radar(tile, folder)
+        years = [Year(radar, year, side) for year in range(2022, 2026)]
+        cut = np.concatenate([year.cut for year in years])
+        remains = np.concatenate([year.remains for year in years])[cut].mean()
+        print(f"\n{tile}, side {side}: {(~cut).sum()} agreements on standing parcels, {cut.sum()} on cut ones")
+        print(f"{'mean share paid':38} standing: watched  not watched | cut ({remains:.0%} remains): watched  not watched")
+        for rule, limits in RULES.items():
+            shares = [np.concatenate([year.paid(*limits, watched) for year in years]) for watched in (True, False)]
+            print(f"{rule:38} {shares[0][~cut].mean():17.1%} {shares[1][~cut].mean():12.1%} |"
+                  f" {shares[0][cut].mean():26.1%} {shares[1][cut].mean():12.1%}"
+                  f"   standing paid nothing: {np.mean(shares[0][~cut] == 0):.1%}")
 
 
 if __name__ == "__main__":
-    for name in sys.argv[2:]:
-        tile, side = name.split(":")
-        print(f"\n{tile}, side {side}")
-        report(play(tile, side, pathlib.Path(sys.argv[1])), RULES)
+    warnings.filterwarnings("ignore", "Mean of empty slice|All-NaN|invalid value")
+    main(pathlib.Path(sys.argv[1]), sys.argv[2:])

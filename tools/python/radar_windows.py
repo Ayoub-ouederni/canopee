@@ -20,9 +20,9 @@ import cells
 from labels import TILES
 
 API = "https://planetarycomputer.microsoft.com/api"
-ORBITS = {"20LKP": 156, "20LKQ": 156, "20MRT": 10, "21MYS": 39}
-REFERENCE_MONTHS = (2, 5, 8, 11)
+ORBITS = {"20LKP": 156, "20LKQ": 156, "20MRT": 10, "21MYS": 39, "22MDB": 68, "19LFK": 54}
 SIDE = cells.SIDE
+STEPS = (1, 2, 3)  # one line in 1, 2 or 3
 
 
 def get(url, body=None):
@@ -43,11 +43,15 @@ def images(tile, year):
     y = [top, top, top - 109_800, top - 109_800]
     longitudes, latitudes = transform(f"EPSG:327{zone}", "EPSG:4326", x, y)
     box = [min(longitudes), min(latitudes), max(longitudes), max(latitudes)]
-    query = {"collections": ["sentinel-1-grd"], "bbox": box, "limit": 500,
-             "datetime": f"{year}-01-01T00:00:00Z/{year}-12-31T23:59:59Z"}
-    found = json.loads(get(f"{API}/stac/v1/search", query))["features"]
+    found = {}
+    for start, end in (("01-01", "03-31"), ("04-01", "06-30"), ("07-01", "09-30"), ("10-01", "12-31")):
+        query = {"collections": ["sentinel-1-grd"], "bbox": box, "limit": 500,
+                 "datetime": f"{year}-{start}T00:00:00Z/{year}-{end}T23:59:59Z"}
+        answer = json.loads(get(f"{API}/stac/v1/search", query))["features"]
+        assert len(answer) < 500, "too many images in one search"
+        found |= {image["id"]: image for image in answer}
     days = collections.defaultdict(list)
-    for image in found:
+    for image in found.values():
         if image["properties"]["sat:relative_orbit"] == ORBITS[tile] and "vh" in image["assets"]:
             days[image["id"][17:25]].append(image)
     covered = max(map(len, days.values()), default=0)
@@ -55,8 +59,7 @@ def images(tile, year):
     for day in sorted(days):
         if len(days[day]) >= covered - 1:
             first.setdefault(day[4:6], day)
-    months = range(1, 13) if year >= 2023 else REFERENCE_MONTHS
-    return {first[f"{m:02}"]: days[first[f"{m:02}"]] for m in months if f"{m:02}" in first}
+    return {day: days[day] for day in first.values()}
 
 
 class Frame:
@@ -111,10 +114,18 @@ class Frame:
         good = (x >= 0) & (x < SIDE) & (y >= 0) & (y < SIDE) & (values > 0)
         at = y[good] * SIDE + x[good]
         gain = np.interp(column[good], *self.gain)
-        total = np.bincount(at, (values[good] / gain) ** 2, SIDE * SIDE)
-        count = np.bincount(at, minlength=SIDE * SIDE)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            return np.where(count >= 25, total / count, np.nan).reshape(SIDE, SIDE)
+        power = (values[good] / gain) ** 2
+        line = row[good]
+        result = []
+        # Neighbouring lines see nearly the same ground: a contract can save half of them, or more.
+        for step in STEPS:
+            kept = line % step == 0
+            total = np.bincount(at[kept], power[kept], SIDE * SIDE)
+            count = np.bincount(at[kept], minlength=SIDE * SIDE)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                mean = np.where(count * step >= 24, total / count, np.nan)
+            result.append(mean.reshape(SIDE, SIDE))
+        return np.stack(result)
 
 
 def main(tile, folder, band, years):
@@ -128,7 +139,7 @@ def main(tile, folder, band, years):
         frames = [(day, image) for day in sorted(days) for image in days[day]]
         opened = list(threads.map(lambda f: Frame(f[1], band, token, zone), frames))
         order = sorted(days)
-        result = np.full((len(places), len(order), SIDE, SIDE), np.nan, "f4")
+        result = np.full((len(places), len(order), len(STEPS), SIDE, SIDE), np.nan, "f4")
 
         def one(job):
             (day, _), frame, place = job
@@ -142,7 +153,7 @@ def main(tile, folder, band, years):
         list(threads.map(one, jobs))
     satellites = [days[day][0]["id"][:3] for day in order]
     name = folder / f"radar-{tile}-{band}-{years[0]}-{years[-1]}.npz"
-    np.savez_compressed(name, power=result, days=order, satellites=satellites, places=places)
+    np.savez_compressed(name, power=result[:, :, 0], half=result[:, :, 1], third=result[:, :, 2], days=order, satellites=satellites, places=places)
     print(tile, band, f"{len(places)} places, {len(order)} days, {np.isnan(result).mean():.1%} missing")
 
 

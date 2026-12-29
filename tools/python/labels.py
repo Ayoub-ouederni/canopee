@@ -19,7 +19,10 @@ from rasterio.transform import from_origin
 
 SIZE, PIXEL = 5490, 20
 #: Zone, and top left corner in units of 100 km, of the tiles of the study (all south of the equator).
-CORNERS = {"20LKP": (20, 2, 89), "20LKQ": (20, 2, 90), "20MRT": (20, 8, 93), "21MYS": (21, 7, 97), "23MLN": (23, 3, 93)}
+CORNERS = {
+    "20LKP": (20, 2, 89), "20LKQ": (20, 2, 90), "20MRT": (20, 8, 93), "21MYS": (21, 7, 97),
+    "22MDB": (22, 4, 97), "19LFK": (19, 6, 90), "23MLN": (23, 3, 93),
+}
 #: Tiles of the savanna, which has its own map.
 SAVANNA = ("23MLN",)
 #: The same in metres: images start on a multiple of 60 m.
@@ -34,7 +37,8 @@ def features(layer, tile, condition=None):
     zone, left, top = TILES[tile]
     box = [left, top - SIZE * PIXEL, left + SIZE * PIXEL, top]
     west, south, east, north = degrees(zone, box)
-    query = f"BBOX(geom,{west},{south},{east},{north})"
+    shape = "st_multi" if layer == "deter-cerrado-nb:deter_cerrado" else "geom"
+    query = f"BBOX({shape},{west},{south},{east},{north})"
     if condition:
         query += f" AND {condition}"
     paged = "yearly" in layer or layer.startswith("deter")
