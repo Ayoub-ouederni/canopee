@@ -277,6 +277,9 @@ fn refusals_of_the_reader_keep_their_name() {
     refused(evidence, ReaderError::ReceiptNeeded);
     let elsewhere = testkit::evidence(&world.env, 20260822, &world.parcel(CUT));
     refused(elsewhere, ReaderError::WrongImageTile);
+    let too_large = Parcel { width: 40, height: 40, ..world.parcel(LOST) };
+    let result = world.agreement.try_lost(&too_large);
+    assert_eq!(result, Err(Ok(ReaderError::InvalidParcel.into())));
 
     assert_eq!(world.submit(&id, 20250904, &world.fund), Err(Ok(AgreementError::OutsidePeriod)));
     assert_eq!(world.agreement.agreement(&id).unwrap().verdicts.len(), 0);

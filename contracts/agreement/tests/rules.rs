@@ -103,22 +103,28 @@ impl World {
         Evidence { product, key, origin: Origin::Recorded, classes, near, short }
     }
 
+    fn references(&self, parcel: &Parcel, days: &[u32]) -> Vec<Picture> {
+        let mut references = Vec::new(&self.env);
+        for day in days {
+            let evidence = self.picture(*day, 100, 100);
+            self.agreement.record(parcel, &vec![&self.env, evidence.clone()]);
+            references.push_back(Picture { product: evidence.product, key: evidence.key });
+        }
+        references
+    }
+
     /// An agreement for 2027: 1,000 for the community, 300 in advance, and 100 for a proof of loss.
+    /// Its references show a forest that keeps its leaves all year long.
     fn terms(&self) -> Terms {
         let parcel = testkit::parcel(&self.env, (100, 200));
         let parcel = Parcel { width: 10, height: 10, ..parcel };
-        let mut references = Vec::new(&self.env);
-        for day in [20240801, 20250801, 20260801] {
-            let evidence = self.picture(day, 100, 100);
-            self.agreement.record(&parcel, &vec![&self.env, evidence.clone()]);
-            references.push_back(Picture { product: evidence.product, key: evidence.key });
-        }
+        let days = [20200115, 20210315, 20220515, 20230715, 20240915, 20251115];
         Terms {
             payer: self.payer.clone(),
             beneficiary: self.village.clone(),
             token: self.money.address.clone(),
+            references: self.references(&parcel, &days),
             parcel,
-            references,
             first_day: 20270101,
             last_day: 20271231,
             amount: 1_000,
@@ -285,6 +291,52 @@ fn a_false_loss_leaves_no_mark_for_ever() {
     assert!(world.agreement.try_create(&honest, &0).is_ok());
 }
 
+/// A forest that loses its leaves in winter, and pictures of three summers.
+#[test]
+fn bare_trees_in_winter_are_not_a_loss() {
+    let world = world();
+    let mut terms = world.terms();
+    terms.references = world.references(&terms.parcel, &[20240229, 20250801, 20261215]);
+    let id = world.agreement.create(&terms, &0);
+    world.at(360);
+    for day in [20270115, 20270331, 20270701, 20270901, 20271114] {
+        assert_eq!(world.show(&id, day, 0), refusal(AgreementError::OutOfSeason), "{day}");
+        // Leaves prove a forest at any time.
+        assert_eq!(world.show(&id, day, 100), Ok(true), "{day}");
+    }
+    // 30 days before or after the date of a reference, even across the end of a year.
+    for (nonce, day) in
+        [20270114, 20270129, 20270330, 20270702, 20270831, 20271115].iter().enumerate()
+    {
+        let id = world.agreement.create(&terms, &(nonce as u64 + 1));
+        assert_eq!(world.show(&id, *day, 0), Ok(false), "{day}");
+    }
+}
+
+/// Lost land can become a forest again: three later years prove it, as for any other land.
+#[test]
+fn only_later_pictures_prove_that_lost_land_is_a_forest_again() {
+    let world = world();
+    let id = world.create();
+    world.at(200);
+    assert_eq!(world.show(&id, 20270710, 20), Ok(false));
+    world.at(245);
+    assert_eq!(world.agreement.settle(&id), Status::Lost);
+
+    let mut terms = world.terms();
+    (terms.first_day, terms.last_day) = (20310101, 20311231);
+    let mut try_with = |days| {
+        terms.references = world.references(&terms.parcel, days);
+        world.agreement.try_create(&terms, &0).map(|_| ())
+    };
+    let not_a_forest = Err(Ok(AgreementError::NotAForest));
+    assert_eq!(try_with(&[20260710, 20280710, 20290710, 20300710]), not_a_forest);
+    assert_eq!(try_with(&[20270710, 20280710, 20290710]), not_a_forest);
+    assert_eq!(try_with(&[20270711, 20280710, 20290710]), Ok(()));
+    // The past stays readable.
+    assert_eq!(world.lost(), 80);
+}
+
 #[test]
 fn each_loss_needs_its_own_answer() {
     let world = world();
@@ -349,27 +401,27 @@ fn references() {
         world.agreement.record(&terms.parcel, &vec![&world.env, evidence.clone()]);
         terms.references.push_back(Picture { product: evidence.product, key: evidence.key });
     };
-    refuse(&|t| t.references.remove_unchecked(0), AgreementError::TooFewReferences);
-    refuse(&|t| with(t, world.picture(20260901, 100, 100)), AgreementError::SameYear);
+    refuse(&|t| t.references = t.references.slice(..2), AgreementError::TooFewReferences);
+    refuse(&|t| with(t, world.picture(20250901, 100, 100)), AgreementError::SameYear);
     refuse(&|t| with(t, world.picture(20270101, 100, 100)), AgreementError::ReferenceTooRecent);
     refuse(
-        &|t| with(t, world.signed_by(2, false, 20230801, 100, 100)),
+        &|t| with(t, world.signed_by(2, false, 20190801, 100, 100)),
         AgreementError::KeyNotAccepted,
     );
-    refuse(&|t| with(t, world.picture(20230801, 89, 100)), AgreementError::NotAForest);
-    refuse(&|t| with(t, world.picture(20230801, 100, 89)), AgreementError::NotAForest);
+    refuse(&|t| with(t, world.picture(20190801, 89, 100)), AgreementError::NotAForest);
+    refuse(&|t| with(t, world.picture(20190801, 100, 89)), AgreementError::NotAForest);
     refuse(&|t| t.parcel.column += 1, AgreementError::UnknownReference);
     refuse(
         &|t| {
-            let evidence = world.picture(20230801, 100, 100);
+            let evidence = world.picture(20190801, 100, 100);
             t.references.push_back(Picture { product: evidence.product, key: evidence.key });
         },
         AgreementError::UnknownReference,
     );
 
-    // Ten more pixels were bare in 2023: they are left out, and the others must stand.
+    // Ten more pixels were bare in 2019: they are left out, and the others must stand.
     let mut terms = good.clone();
-    with(&mut terms, world.picture(20230801, 100, 90));
+    with(&mut terms, world.picture(20190801, 100, 90));
     let id = world.agreement.create(&terms, &0);
     let verdict = world.submit(&id, &world.picture(20270601, 100, 63)).unwrap();
     assert_eq!((verdict.expected, verdict.forest, verdict.is_standing), (90, 63, true));

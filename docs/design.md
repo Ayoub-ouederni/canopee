@@ -30,7 +30,7 @@ Why `ParcelOnEdge`? A parcel on the corner of four tiles needs four times the pi
 
 Copernicus changes its key every year. There are two ways to add one:
 
-1. `add_certificate`, open to anyone. The certificate must name `trace.dataspace.copernicus.eu`, and one of the two pinned authorities must have issued it, directly or through one intermediate: GeoTrust, which certifies all the receipts so far, or Let's Encrypt, which certifies the website of the same service. The key is *certified*.
+1. `add_certificate`, open to anyone. The certificate must name `trace.dataspace.copernicus.eu`, and one of the two pinned authorities must have issued it, directly or through one intermediate: GeoTrust, which certifies all the receipts so far, or the root that Let's Encrypt uses today (ISRG Root YR), which certifies the website of the same service. The key is *certified*. A newer certificate for a known key makes it valid for longer: the website of Copernicus kept one key through three certificates in 2026.
 2. `propose_key`, for the administrator only, after a public delay of 14 days. The key is marked *not certified*. This exists because Copernicus could move to a third authority.
 
 A key that is not certified can never serve for reference pictures. It only counts in an agreement if the payer **and** the community both sign `accept_key`, and it never writes in the memory of lost forests.
@@ -58,17 +58,20 @@ So the administrator cannot change the result of an agreement alone.
 
 **Decision.** With `n` reference pixels in the parcel: at least 90 % of `n` must be clear, and the hidden ones must not be able to change the answer. Otherwise `NoDecision`. The forest stands if at least 70 % of `n` are still forest.
 
+**Season.** Many forests lose their leaves, and then read like bare land. So the references also tell *when* to look: a picture without the forest only counts at most 30 days from the date of one of them, whatever the year. At another time it is refused, `OutOfSeason`. A picture with the forest counts all year long. So the fund chooses the seasons when it chooses the references: a forest that is green all year can have references from all seasons, and more than three of them.
+
 **Time.** A standing forest is paid after the end of the period and after `answer_time`, never before: the forest has to stand until the end. An alert also lasts until 35 days after the loss: 30 days of pictures that can answer it, and 5 days for Copernicus to publish them.
 
 The answer to an alert may be younger than the period. Without this, haze on the last days of a period would decide alone.
 
 **Money.** The payer locks the amount and a bounty. Up to half can be paid at once, and is never taken back. If the forest stands, the community gets the rest and the payer gets the bounty back. If it is lost, the payer gets the rest and the bounty goes to the person who opened the alert. If a receiver cannot take a payment, for example without a trustline, the money waits for it in the contract (`credit`, `withdraw`), so nobody can block an agreement. The bounty must be smaller than what the community would lose: nobody should earn more by proving a loss than by keeping the forest.
 
-**Lost pixels.** After `Lost`, the cleared pixels are stored with the day of the loss, in squares of 16 × 16. They cannot be a reference again, even in a parcel that is shifted by one pixel. The record itself can be wrong, for the same reason as any picture. So `restore` lets anyone show a certified picture taken 1 to 30 days after the loss: the pixels where it shows forest are cleared of the record, whoever made it and however long ago.
+**Lost pixels.** After `Lost`, the cleared pixels are stored with the day of the loss, in squares of 16 × 16. Pictures older than the loss cannot be references for them any more, even in a parcel that is shifted by one pixel. Three pictures of three years that all come *after* the loss can: then the land passes the same test as any other land. The record itself can be wrong, for the same reason as any picture. So `restore` lets anyone show a certified picture taken 1 to 30 days after the loss: the pixels where it shows forest are cleared of the record, whoever made it and however long ago.
 
 ### Choices that may surprise
 
-- **Why not close after two bad pictures?** That was our first plan. On real data, 20 of the 142 parcels that had two of them were in fact standing: see [measurements.md](measurements.md). So a second bad picture changes nothing, and the community always has its full time to answer.
+- **Why not close after two bad pictures?** That was our first plan. On real data, 16 of the 76 parcels that had two of them were in fact standing: see [measurements.md](measurements.md). So a second bad picture changes nothing, and the community always has its full time to answer.
+- **Why does a loss have a season?** Without it, anyone could lock their own money for a week of March on a beech forest, show the bare trees, get the money back, and leave this forest marked as lost. A review of this project did exactly that on the test network. Now such a mark needs a picture from the season of the references, and pictures of three later years make it harmless in any case.
 - **Why is the identifier a hash?** With a shared counter, two people who create an agreement in the same ledger make each other's transaction fail.
 - **Why does the storage of the code need a separate command?** Extending 85 KB for months costs more than 100 XLM. No caller should pay that by surprise: `npm run extend` does it.
 
@@ -77,8 +80,8 @@ The answer to an alert may be younger than the period. Without this, haze on the
 - Copernicus, for the images and for its private key.
 - The two pinned certificate authorities, as every browser does.
 - The format of the files. It changed in September 2026, and the contract reads both versions. A third one would be refused, and the money of running agreements would go back to the payer.
-- The rule. It is simple on purpose, and it can be wrong: a plantation passes, an open woodland does not, and a long cloudy season can leave a false alarm without an answer.
-- Someone who watches. A loss that nobody shows is paid. The bounty is there for this, and pictures are free.
+- The rule. It is simple on purpose, and it can be wrong: a plantation passes, an open woodland does not, a long cloudy season can leave a false alarm without an answer, and so can an early autumn, if a reference is from the last green days of a year.
+- Someone who watches. A loss that nobody shows is paid. The bounty is there for this, pictures are free, and `npm run watch` finds them.
 
 ## Tricks for a small budget
 

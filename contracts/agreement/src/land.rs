@@ -1,14 +1,15 @@
 //! What is known about the land, whoever pays for it: reference pictures and lost pixels.
 //!
 //! These records are public facts read from signed pictures. Anyone can add them, and every agreement
-//! on the same land shares them. Only another picture can correct a loss, never a person.
+//! on the same land shares them. Only other pictures can correct a loss, never a person: one of the
+//! next 30 days, or three later years that show a forest again.
 
 use crate::pixels::{is_forest, Pixels};
 use crate::types::{AgreementError, Loss, Picture};
 use crate::{answers, keep_entry_alive, Storage};
-use canopee_reader_interface::{Observation, Parcel};
+use canopee_reader_interface::{Observation, Parcel, ReaderError};
 use soroban_sdk::xdr::ToXdr;
-use soroban_sdk::{Bytes, BytesN, Env, Vec};
+use soroban_sdk::{panic_with_error, Bytes, BytesN, Env, Vec};
 
 const MIN_REFERENCES: u32 = 3;
 /// Lost pixels are stored by squares of 16 x 16.
@@ -20,19 +21,25 @@ pub fn record(env: &Env, parcel: &Parcel, picture: &Picture, seen: &Observation)
     keep_entry_alive(env, &entry);
 }
 
-/// Pixels that were clear and forest on all the references, and were never lost since.
-pub fn forest(
+/// What the references of an agreement show.
+pub struct Baseline {
+    /// Pixels that were clear and forest on all of them, and were not lost since the first one.
+    pub forest: Pixels,
+    pub seen_on: Vec<u32>,
+}
+
+pub fn baseline(
     env: &Env,
     parcel: &Parcel,
     references: &Vec<Picture>,
     before: u32,
-) -> Result<Pixels, AgreementError> {
+) -> Result<Baseline, AgreementError> {
     if references.len() < MIN_REFERENCES {
         return Err(AgreementError::TooFewReferences);
     }
     let pixels = parcel.width * parcel.height;
-    let mut forest = Pixels::all(pixels).without(&lost(env, parcel));
-    let mut years = Vec::new(env);
+    let mut forest = Pixels::all(pixels);
+    let mut seen_on = Vec::new(env);
     for picture in references.iter() {
         let entry = sight(env, parcel, &picture);
         let seen: Observation =
@@ -44,25 +51,31 @@ pub fn forest(
         if seen.acquired_on >= before {
             return Err(AgreementError::ReferenceTooRecent);
         }
-        let year = seen.acquired_on / 10_000;
-        if years.contains(year) {
+        let year = |day: u32| day / 10_000;
+        if seen_on.iter().any(|other| year(other) == year(seen.acquired_on)) {
             return Err(AgreementError::SameYear);
         }
-        years.push_back(year);
+        seen_on.push_back(seen.acquired_on);
         forest = forest.and(&Pixels::read(&seen.clear)).and(&Pixels::read(&seen.forest));
     }
+    let first = seen_on.iter().min().unwrap_or(0);
+    let forest = forest.without(&lost(env, parcel, first));
     if !is_forest(pixels, &forest) {
         return Err(AgreementError::NotAForest);
     }
-    Ok(forest)
+    Ok(Baseline { forest, seen_on })
 }
 
-/// Pixels of a parcel that were lost in any past agreement.
-pub fn lost(env: &Env, parcel: &Parcel) -> Pixels {
+/// Pixels of a parcel that were lost in any past agreement, on this day or later.
+pub fn lost(env: &Env, parcel: &Parcel, since: u32) -> Pixels {
+    if let Err(error) = parcel.area().check() {
+        panic_with_error!(env, ReaderError::from(error));
+    }
     let mut lost = Pixels::none(parcel.width * parcel.height);
     for_each_square(parcel, |entry, inside| {
         let known = losses(env, entry);
-        let square = known.iter().fold([0; 32], |all, loss| or(&all, &loss.pixels.to_array()));
+        let recent = known.iter().filter(|loss| loss.day >= since);
+        let square = recent.fold([0; 32], |all, loss| or(&all, &loss.pixels.to_array()));
         for (pixel, bit) in inside {
             if square[(bit / 8) as usize] & (0x80 >> (bit % 8)) != 0 {
                 lost.insert(pixel);

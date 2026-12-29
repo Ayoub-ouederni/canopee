@@ -292,6 +292,15 @@ fn a_key_can_come_through_an_intermediate() {
     let key = world.reader.key(&id).unwrap();
     assert_eq!((key.certified, key.valid_until, key.modulus.len()), (true, 20270225, 256));
 
+    // The same key had another certificate before. The latest one counts, whatever the order.
+    let older = testkit::read("certificates/lets-encrypt-2026-05-31.der");
+    assert_eq!(world.add(&older, Some(&intermediate)), Err(ReaderError::KeyExists));
+    let world = self::world();
+    let id = world.add(&older, Some(&intermediate)).unwrap();
+    assert_eq!(world.reader.key(&id).unwrap().valid_until, 20260829);
+    assert_eq!(world.add(&website, Some(&intermediate)), Ok(id.clone()));
+    assert_eq!(world.reader.key(&id).unwrap().valid_until, 20270225);
+
     // After its own end, the intermediate cannot vouch for anyone.
     let world = self::world();
     world.env.ledger().set_timestamp(NOW + 620 * DAY);

@@ -1,8 +1,9 @@
 //! Which keys may sign receipts.
 //!
-//! Copernicus uses a new key at least each year. Its certificate proves it, so anyone can add it. If
-//! Copernicus moves to an authority that this contract does not know, the administrator can still
-//! announce a key, which is then marked as not certified and only works after a public delay.
+//! Copernicus uses a new key at least each year. Its certificate proves it, so anyone can add it, and
+//! a new certificate for the same key makes it valid for longer. If Copernicus moves to an authority
+//! that this contract does not know, the administrator can still announce a key, which is then marked
+//! as not certified and only works after a public delay.
 
 use crate::{config, keep_entry_alive, Storage};
 use alloc::vec;
@@ -61,8 +62,10 @@ pub fn add_certificate(
 
     let modulus = Bytes::from_slice(env, certificate.modulus);
     let id = id(env, &modulus);
-    // A certificate also confirms a key that the administrator had announced.
-    if get(env, &id).is_some_and(|key| key.certified) {
+    // A certificate also confirms a key that the administrator had announced, and it renews a key
+    // that an older certificate had proved.
+    if get(env, &id).is_some_and(|key| key.certified && key.valid_until >= certificate.valid_until)
+    {
         return Err(ReaderError::KeyExists);
     }
     let now = env.ledger().timestamp();

@@ -1,4 +1,4 @@
-//! Pays a community while its forest stands.
+//! Pays a community if its forest still stands.
 //!
 //! A payer locks money for a parcel. Later, anyone brings signed satellite pictures and the
 //! contract decides alone:
@@ -7,6 +7,8 @@
 //! - a clear picture without it: the money is frozen, and anyone can answer with a clear picture
 //!   taken in the next 30 days, even after the period. Haze can hide a forest for a day, but no
 //!   forest grows back in a month. Without an answer in time, the money goes back;
+//! - bare trees in winter are not a loss: a picture without the forest only counts at the time of the
+//!   year when the reference pictures show its leaves;
 //! - no clear picture at all: the money goes back too.
 //!
 //! There is no administrator, and the code cannot be replaced.
@@ -35,6 +37,8 @@ const ANSWER_DAYS: u32 = 30;
 /// Days that Copernicus may need to publish a picture. An alert never ends before all the pictures
 /// that could answer it are public.
 const PUBLICATION_DAYS: u32 = 5;
+/// Days around the date of a reference, in any year, during which the trees must have their leaves.
+const SEASON_DAYS: u32 = 30;
 /// The community may get at most half of the money in advance.
 const MAX_ADVANCE_BPS: u32 = 5_000;
 const MAX_PERIOD_DAYS: u32 = 366;
@@ -137,7 +141,8 @@ impl AgreementContract {
         references: Vec<Picture>,
         first_day: u32,
     ) -> Result<Bytes, AgreementError> {
-        land::forest(&env, &parcel, &references, first_day).map(|forest| forest.write(&env))
+        let baseline = land::baseline(&env, &parcel, &references, first_day)?;
+        Ok(baseline.forest.write(&env))
     }
 
     /// Locks the money of the payer, pays the advance, and returns the identifier of the agreement.
@@ -149,7 +154,7 @@ impl AgreementContract {
         terms.payer.require_auth();
         keep_alive(&env);
         check(&terms, &config(&env))?;
-        let forest = land::forest(&env, &terms.parcel, &terms.references, terms.first_day)?;
+        let baseline = land::baseline(&env, &terms.parcel, &terms.references, terms.first_day)?;
 
         let id = env.crypto().sha256(&(terms.clone(), nonce).to_xdr(&env)).to_bytes();
         if Self::agreement(env.clone(), id.clone()).is_some() {
@@ -159,7 +164,8 @@ impl AgreementContract {
             created_at: env.ledger().timestamp(),
             status: Status::Waiting,
             deadline: 0,
-            forest: forest.write(&env),
+            forest: baseline.forest.write(&env),
+            seen_on: baseline.seen_on,
             verdicts: Vec::new(&env),
             lost: Bytes::new(&env),
             accepted_keys: Vec::new(&env),
@@ -231,6 +237,9 @@ impl AgreementContract {
                 agreement.deadline = answer_until;
             }
         } else {
+            if !agreement.seen_on.iter().any(|reference| is_same_season(day, reference)) {
+                return Err(AgreementError::OutOfSeason);
+            }
             if loss.is_some() {
                 return Err(AgreementError::AlreadyReported);
             }
@@ -297,8 +306,8 @@ impl AgreementContract {
     /// shows as forest can be references again. Open to anyone, and no money moves. Returns the
     /// pixels of the parcel that stay lost.
     ///
-    /// Without this, anyone could lock money for a day of haze, let it end, and leave a mark for
-    /// ever on the forest of someone else.
+    /// Without this, anyone could lock money for a day of haze, let it end, and leave a mark on the
+    /// forest of someone else.
     pub fn restore(env: Env, parcel: Parcel, evidence: Evidence) -> Result<Bytes, AgreementError> {
         keep_alive(&env);
         let seen = observe(&env, &evidence, &parcel)?;
@@ -356,9 +365,10 @@ impl AgreementContract {
         money::credit(&env, &token, &owner)
     }
 
-    /// Pixels of a parcel that were lost and cannot be references any more: one bit per pixel.
+    /// Pixels of a parcel that were lost: one bit per pixel. Pictures taken before the loss cannot
+    /// be references for them any more.
     pub fn lost(env: Env, parcel: Parcel) -> Bytes {
-        land::lost(&env, &parcel).write(&env)
+        land::lost(&env, &parcel, 0).write(&env)
     }
 
     pub fn config(env: Env) -> Config {
@@ -425,6 +435,17 @@ fn answers(standing_day: u32, loss_day: u32) -> bool {
         (Some(standing), Some(loss)) => standing > loss && standing - loss <= ANSWER_DAYS,
         _ => false,
     }
+}
+
+/// Whether a day is at most [`SEASON_DAYS`] from the date of a reference, in any year.
+fn is_same_season(day: u32, reference: u32) -> bool {
+    let (year, date) = (day / 10_000, reference % 10_000);
+    // Most years have no 29 February.
+    let date = if date == 229 { 228 } else { date };
+    (year - 1..=year + 1).any(|year| match (date::days(day), date::days(year * 10_000 + date)) {
+        (Some(day), Some(same_date)) => day.abs_diff(same_date) <= SEASON_DAYS,
+        _ => false,
+    })
 }
 
 fn days(count: u32) -> u64 {

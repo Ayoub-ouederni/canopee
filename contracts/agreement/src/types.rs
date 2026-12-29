@@ -12,7 +12,8 @@ pub struct Terms {
     pub token: Address,
     pub parcel: Parcel,
     /// At least three pictures of different years, older than the period. Only the pixels that are
-    /// clear and forest on all of them count.
+    /// clear and forest on all of them count. They also tell when the trees have leaves: a loss only
+    /// counts at most 30 days from the date of one of them, whatever the year.
     pub references: Vec<Picture>,
     /// First and last day (`yyyymmdd`) of the pictures that decide.
     pub first_day: u32,
@@ -96,6 +97,8 @@ pub struct Agreement {
     pub deadline: u64,
     /// One bit per pixel of the parcel, row by row, highest bit first: forest on all references.
     pub forest: Bytes,
+    /// Days (`yyyymmdd`) of the reference pictures.
+    pub seen_on: Vec<u32>,
     /// Every picture that was accepted, in the order in which they came.
     pub verdicts: Vec<Verdict>,
     /// Pixels lost on the picture that opened the last alert. Empty if its key has no certificate:
@@ -136,7 +139,7 @@ pub enum AgreementError {
     ReferenceTooRecent = 112,
     /// This reference picture was never recorded for this parcel.
     UnknownReference = 113,
-    /// Less than 90 % of the parcel is clear and forest on all references.
+    /// Less than 90 % of the parcel is clear and forest on all references, or it was lost since.
     NotAForest = 114,
 
     /// The key has no certificate, and the two sides did not accept it together.
@@ -157,6 +160,9 @@ pub enum AgreementError {
     AlreadyAnswered = 127,
     /// This loss is already reported. Only a picture of the forest can answer it.
     AlreadyReported = 128,
+    /// Trees may be bare at this time of the year: no reference picture shows their leaves within 30
+    /// days of this date.
+    OutOfSeason = 129,
 
     /// The time to answer is not over.
     TooEarly = 130,
