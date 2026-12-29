@@ -5,16 +5,26 @@ import { Contract, DeliveredMap } from "./Grids";
 
 /** What two readers see on the same land: the map that comes with the picture, and the contract. */
 export function Result({
-  reading,
+  world,
+  answer,
   parcel,
   children,
 }: {
-  reading?: Reading;
+  world: World;
+  answer: Answer;
   parcel: Parcel;
+  /** What the numbers mean here, from the shares of the land that are clear and forest. */
   children: (clear: number, forest: number) => ReactNode;
 }) {
-  if (!reading) return <div className="grids" aria-busy="true" />;
-  const { pixels, classes, milliseconds } = reading;
+  if (!answer.reading) {
+    return (
+      <>
+        <div className="grids" aria-busy="true" />
+        <Source world={world} {...answer} />
+      </>
+    );
+  }
+  const { pixels, classes, milliseconds } = answer.reading;
   const { width, column, row } = parcel;
   const total = pixels.length;
   const clear = pixels.filter((pixel) => pixel.clear).length;
@@ -51,13 +61,14 @@ export function Result({
           </figcaption>
         </figure>
       </div>
+      <Source world={world} {...answer} />
       <p className="verdict">{children(clear / total, forest / total)}</p>
     </>
   );
 }
 
 /** Who read the numbers. */
-export function Source({ world, reading, refusal }: { world: World } & Answer) {
+function Source({ world, reading, refusal }: { world: World } & Answer) {
   const { address } = world.deployment.reader;
   const link = <a href={explorer.contract(address)}>{short(address)}</a>;
   if (refusal) {
@@ -75,7 +86,7 @@ export function Source({ world, reading, refusal }: { world: World } & Answer) {
       ) : (
         <>
           Read just now by contract {link} on the Stellar test network, in{" "}
-          {(reading.milliseconds / 1000).toFixed(1)} s.
+          {(reading.milliseconds / 1000).toFixed(1)} s. A free read: no transaction, no account.
         </>
       )}
     </p>

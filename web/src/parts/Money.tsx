@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import type { Person, Status } from "../lib/game";
 
 interface Props {
@@ -7,6 +8,7 @@ interface Props {
   bounty?: number;
   /** Who proved the loss. */
   informer?: Person;
+  ref?: Ref<HTMLDListElement>;
 }
 
 const NAMES = {
@@ -38,7 +40,7 @@ export function Money(props: Props) {
   };
   const owned = shares();
   return (
-    <dl className={`money ${status === "Alert" ? "frozen" : ""}`}>
+    <dl ref={props.ref} className={`money ${status === "Alert" ? "frozen" : ""}`}>
       {Object.entries(NAMES).map(([who, name]) => {
         const dollars = owned[who as keyof typeof NAMES] ?? 0;
         return (

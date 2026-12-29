@@ -1,7 +1,7 @@
 /** Attempts to cheat, and what the contract answers. */
 import { Keypair } from "@stellar/stellar-sdk";
 import { fromHex } from "../../../sdk/evidence.js";
-import { askFriendbot } from "../../../sdk/network.js";
+import { askFriendbot, retry } from "../../../sdk/network.js";
 import type { World } from "./world";
 
 type Evidence = Awaited<ReturnType<World["evidence"]>>;
@@ -67,12 +67,14 @@ export async function send(world: World, id: string): Promise<Error & { hash?: s
   await askFriendbot(keypair);
   const { agreement } = await world.contracts(keypair);
   const { method, args, similar } = await prepare(world, id, keypair.publicKey());
-  const calls = await Promise.all(similar.map(([name, args]) => agreement.simulate(name, args)));
-  return agreement.sendRefused(
-    method,
-    args,
-    calls.map(({ call }) => call),
-  );
+  return retry(async () => {
+    const calls = await Promise.all(similar.map(([name, args]) => agreement.simulate(name, args)));
+    return agreement.sendRefused(
+      method,
+      args,
+      calls.map(({ call }) => call),
+    );
+  });
 }
 
 interface Attempt {

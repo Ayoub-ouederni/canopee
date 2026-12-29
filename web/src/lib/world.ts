@@ -1,6 +1,6 @@
 /** Everything that the page reads: demo data, signed pictures, and contracts of the test network. */
 import { buildEvidence, fromHex, readBits } from "../../../sdk/evidence.js";
-import { Contract, findServer } from "../../../sdk/network.js";
+import { Contract, findServer, retry } from "../../../sdk/network.js";
 import { FILES, Prover } from "../../../sdk/prover.js";
 import proverUrl from "../../../sdk/prover.wasm?url";
 import type { Keypair } from "@stellar/stellar-sdk";
@@ -65,7 +65,30 @@ export interface OpenPicture {
   key: string;
   message: Uint8Array;
   signature: Uint8Array;
+  /** Certificate of the key, if the contract may not know it yet. */
+  certificate?: Uint8Array;
   packs: Record<string, Uint8Array>;
+}
+
+/** An image to look at, and the pixels of the satellite picture that it shows. */
+export interface View {
+  image: string;
+  area: Rectangle;
+  /** The colours are those of `paint`, not the dim ones that an eye would see. */
+  isInfrared?: boolean;
+}
+
+/** A piece of land, with the pictures that an agreement about it needs. */
+export interface Ground {
+  parcel: Parcel;
+  /** Days of the pictures that prove that it was a forest. */
+  references: string[];
+  period: [number, number];
+  /** Days of the pictures that someone can show. */
+  days: string[];
+  open(day: string): Promise<OpenPicture>;
+  /** What the land looks like on a day, if this page has something to show. */
+  view(day: string): View | undefined;
 }
 
 export interface Reading {
@@ -130,12 +153,37 @@ export class World {
     return new URL(`data/backgrounds/${area}-${day}.jpg`, ROOT).href;
   }
 
-  /** Names of pictures, as the contract expects them. */
+  /** Names of pictures of the demo, as the contract expects them. */
   names(days: string[]) {
     return days.map((day) => {
       const { product, key } = this.images.find((image) => image.day === day)!;
       return { product, key: fromHex(key) };
     });
+  }
+
+  /** What a parcel of the demo looks like on a day. */
+  view({ column, row, width, height }: Rectangle, day: string): View | undefined {
+    const area = this.areas.find(
+      (area) =>
+        column >= area.column &&
+        row >= area.row &&
+        column + width <= area.column + area.width &&
+        row + height <= area.row + area.height,
+    );
+    if (!area || !this.images.some((image) => image.day === day)) return undefined;
+    return { image: this.background(area.name, day), area };
+  }
+
+  /** A parcel of the demo area, with the pictures that suit a place next to it. */
+  ground({ references, period }: Place, parcel: Parcel): Ground {
+    return {
+      parcel,
+      references,
+      period,
+      days: this.images.map(({ day }) => day),
+      open: (day) => this.open(day),
+      view: (day) => this.view(parcel, day),
+    };
   }
 
   /** The picture of the demo for a day. */
@@ -222,7 +270,12 @@ export class World {
 /** Downloads a file of this site, or any address. */
 async function get(path: string): Promise<Response> {
   const url = new URL(path, ROOT);
-  const answer = await fetch(url);
+  const answer = await retry(async () => {
+    const answer = await fetch(url);
+    // A busy server may answer the next time. A file that does not exist never will.
+    if (answer.status !== 429 && answer.status < 500) return answer;
+    throw new Error(`${url.hostname} is busy. Try again in a minute`);
+  });
   if (answer.ok) return answer;
   const name = url.origin === ROOT.origin ? path : url.hostname;
   throw new Error(`${name} answers with an error (${answer.status})`);

@@ -1,26 +1,21 @@
-import type { Parcel, World } from "../lib/world";
+import type { Rectangle, View } from "../lib/world";
 
+/** Pixels to show around the parcel. */
 const MARGIN = 6;
 
 /** The parcel and what surrounds it, on the picture of a day. */
-export function Thumb({ world, parcel, day }: { world: World; parcel: Parcel; day: string }) {
-  const { column, row, width, height } = parcel;
-  const area = world.areas.find(
-    (area) =>
-      column >= area.column &&
-      row >= area.row &&
-      column + width <= area.column + area.width &&
-      row + height <= area.row + area.height,
-  );
-  if (!area || !world.images.some((image) => image.day === day)) return null;
-  const [x, y] = [column - area.column, row - area.row];
+export function Thumb({ parcel, view }: { parcel: Rectangle; view?: View }) {
+  if (!view) return <span className="thumb unopened">not opened yet</span>;
+  const { image, area, isInfrared } = view;
+  const { width, height } = parcel;
+  const [x, y] = [parcel.column - area.column, parcel.row - area.row];
   return (
     <svg
-      className="thumb"
+      className={isInfrared ? "thumb infrared" : "thumb"}
       viewBox={`${x - MARGIN} ${y - MARGIN} ${width + 2 * MARGIN} ${height + 2 * MARGIN}`}
       aria-hidden="true"
     >
-      <image href={world.background(area.name, day)} width={area.width} height={area.height} />
+      <image href={image} width={area.width} height={area.height} />
       <rect className="halo" x={x} y={y} width={width} height={height} />
       <rect className="edge" x={x} y={y} width={width} height={height} />
     </svg>

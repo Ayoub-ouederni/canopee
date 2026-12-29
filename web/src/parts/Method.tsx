@@ -42,8 +42,8 @@ export function Method({ world }: { world: World }) {
             <h3>The contract opens the picture</h3>
             <p>
               It decodes the JPEG 2000 pieces itself and gets the same pixels as OpenJPEG, the
-              reference software: we compared 9,081 image tiles. Looking at 29 hectares takes a
-              quarter to a half of what one transaction may compute.
+              reference software: we compared 9,081 image tiles. Looking at 29 hectares takes an
+              eighth to a half of what one transaction may compute.
             </p>
           </li>
           <li>
@@ -51,7 +51,9 @@ export function Method({ world }: { world: World }) {
             <p>
               A pixel is forest if it reflects much more near infrared (band 8A) than short-wave
               infrared (band 12). Water in dense leaves absorbs the second one. The land counts as a
-              standing forest if 70 % of its reference pixels still are.
+              standing forest if 70 % of its reference pixels still are. A loss only counts in the
+              season of the references, because trees can be bare in winter, and every period ends
+              in that season.
             </p>
           </li>
         </ol>

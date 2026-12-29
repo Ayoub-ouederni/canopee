@@ -3,21 +3,39 @@
  * small relay of `serve.mjs`, because the servers of Copernicus do not answer to web pages.
  */
 import { Keypair } from "@stellar/stellar-sdk";
-import { fileUrls, NoReceipt, readTraces, search } from "../../../sdk/copernicus.js";
+import {
+  daysAfter,
+  fileUrls,
+  isSameSeason,
+  locate,
+  NoReceipt,
+  readTraces,
+  search,
+} from "../../../sdk/copernicus.js";
 import { addCertificate, keyId } from "../../../sdk/evidence.js";
 import { askFriendbot } from "../../../sdk/network.js";
-import { fit, hasLeaves, locate, middle } from "../../../sdk/place.js";
+import { fit, hasLeaves, IMAGE, isMidSeason, middle } from "../../../sdk/place.js";
 import { FILES, readReceipt } from "../../../sdk/prover.js";
 import { date } from "./words";
-import { bytes, json, type OpenPicture, type Parcel, type Rectangle, type World } from "./world";
+import {
+  bytes,
+  json,
+  type Ground,
+  type OpenPicture,
+  type Parcel,
+  type Rectangle,
+  type View,
+  type World,
+} from "./world";
 
 const SIDE = 9;
-/** Pixels on each side of an image, and of the map around the parcel. */
-const IMAGE = 1_830;
+/** Pixels on each side of the map around the parcel. */
 const MAP = 128;
 /** Pictures to offer, and how many of them to try before giving up on finding a clear one. */
 const CHOICE = 10;
 const TRIES = 6;
+/** Above this share of clouds over the whole picture, in percent, the land is rarely visible. */
+const CLOUDS = 70;
 /** Classes of land and water that no cloud hides, in the map that comes with a picture. */
 const CLEAR = [4, 5, 6];
 
@@ -30,11 +48,29 @@ export interface Candidate {
 
 export type Certified = OpenPicture & { certificate: Uint8Array };
 
+/** Years of pictures, before the one of the visitor, that must show a forest. */
+const REFERENCES = 3;
+/** One year without forest can be bad luck, or a recent loss. Several cannot. */
+const BARE = 3;
+/** Days during which the contract waits for an answer to a loss, and for its publication. */
+const WAIT = 36;
+
+/** An agreement to offer, and the picture that brings the visitor to its end without a long wait. */
+export interface Offer {
+  ground: Ground;
+  first: string;
+}
+
+/** The first year with three earlier years of pictures. */
+const FIRST_YEAR = "2021";
+
 /** What the page shows of a place while it looks for a picture, then with it. */
 export interface Visit {
   parcel: Parcel;
   /** The land around the parcel. */
   area: Rectangle;
+  /** All the pictures of this place that may be clear, the latest first, and those to choose from. */
+  archive: Candidate[];
   days: Candidate[];
   chosen?: Candidate;
   /** What is going on, until the picture is there. */
@@ -52,9 +88,14 @@ export async function* explore(
   longitude: number,
   year?: string,
 ): AsyncGenerator<Visit> {
-  const visit: Visit = { ...around(latitude, longitude), days: [] };
+  const visit: Visit = {
+    ...around(await locate(latitude, longitude, json)),
+    archive: [],
+    days: [],
+  };
   yield { ...visit, status: "Asking Copernicus for pictures of this place…" };
-  visit.days = await candidates(visit.parcel, year);
+  visit.archive = await inLeaf(visit.parcel);
+  visit.days = choose(visit.archive, year);
   const best = visit.days.toSorted((a, b) => rank(a) - rank(b));
   for (const chosen of best.slice(0, TRIES)) {
     const status = `Looking for clouds on the picture of ${date(chosen.day)}…`;
@@ -78,19 +119,125 @@ export async function* explore(
 /** Opens another picture of the same place. */
 export async function* open(
   world: World,
-  { parcel, area, days }: Visit,
+  { parcel, area, archive, days }: Visit,
   chosen: Candidate,
 ): AsyncGenerator<Visit> {
-  const visit = { parcel, area, days, chosen };
+  const visit = { parcel, area, archive, days, chosen };
   const status = `Downloading the picture of ${date(chosen.day)} and its signed receipt…`;
   yield { ...visit, status };
   const { picture, size } = await download(world, chosen.product, area);
   yield { ...visit, picture, size, image: paint(world, picture, area) };
 }
 
-/** The parcel around some coordinates, and the area that the map shows. */
-function around(latitude: number, longitude: number): { parcel: Parcel; area: Rectangle } {
-  const { tile, column, row } = locate(latitude, longitude);
+/**
+ * Everything that an agreement about this land needs: it runs over the year of the picture that the
+ * visitor has seen, and starts from pictures of three earlier years on which the land is a forest.
+ */
+export async function findGround(
+  world: World,
+  { parcel, area, archive, days, chosen, picture, image }: Visit,
+  tell: (status: string) => void,
+): Promise<Offer> {
+  const seen = chosen!.day;
+  const year = Number(seen.slice(0, 4));
+  const products = new Map(days.map(({ day, product }) => [day, product]));
+  const pictures = new Map<string, Promise<OpenPicture>>();
+  const views = new Map<string, View>();
+  const keep = (day: string, picture: OpenPicture, image = paint(world, picture, area)) => {
+    pictures.set(day, Promise.resolve(picture));
+    views.set(day, { image, area, isInfrared: true });
+  };
+  products.set(seen, chosen!.product);
+  keep(seen, picture!, image);
+
+  const share = (picture: OpenPicture) => {
+    const { pixels } = world.look(picture, parcel);
+    return pixels.filter(({ clear, forest }) => clear && forest).length / pixels.length;
+  };
+  const fetch = async (candidate: Candidate, question: string) => {
+    tell(`${question} ${date(candidate.day)}?`);
+    if (!(await isClear(world, candidate, parcel))) return;
+    return download(world, candidate.product, area).catch((error) => {
+      if (!(error instanceof NoReceipt)) throw error;
+    });
+  };
+
+  const { latitude } = middle(parcel);
+  const references: string[] = [];
+  const isInSeason = (day: string) => references.some((other) => isSameSeason(day, other));
+  let bare = 0;
+  for (let before = year - 1; references.length < REFERENCES; before--) {
+    const older = archive.filter(({ day }) => day < `${before + 1}`);
+    if (!older.length) break;
+    // The contract only believes a loss in the season of a reference. The last reference must be of
+    // the season of the visitor, if none is yet.
+    const isLast = references.length === REFERENCES - 1 && !isInSeason(seen);
+    const cost = (candidate: Candidate) =>
+      rank(candidate) +
+      (isSameSeason(seen, candidate.day) ? 0 : 40) +
+      (isMidSeason(latitude, candidate.day) ? 0 : 10);
+    const best = older
+      .filter(({ day }) => day.startsWith(String(before)) && (!isLast || isSameSeason(seen, day)))
+      .toSorted((a, b) => cost(a) - cost(b));
+    for (const candidate of best.slice(0, TRIES)) {
+      const found = await fetch(candidate, "Was it a forest on");
+      if (!found) continue;
+      const forest = share(found.picture);
+      if (forest >= 0.97) {
+        keep(candidate.day, found.picture);
+        references.unshift(candidate.day);
+        break;
+      }
+      if (forest >= 0.9) continue;
+      if (++bare === BARE) {
+        throw new Error("This land was not a dense forest before: nobody could lock money for it.");
+      }
+      break;
+    }
+  }
+  if (references.length < REFERENCES) {
+    throw new Error(
+      `An agreement needs clear pictures of a dense forest in three years before ${year}, one of them at this time of the year. Choose another picture.`,
+    );
+  }
+  // The period is already over, so that the money can move without waiting for a year. It ends in
+  // the season of a reference, as the contract asks.
+  let lastDay = [`${year}1231`, yesterday()].sort()[0]!;
+  while (!isInSeason(lastDay)) lastDay = daysAfter(lastDay, -1);
+
+  // A loss ends the agreement if it is in season, and too old for new pictures to answer it.
+  const isFinal = (day: string) => day <= daysAfter(today(), -WAIT) && isInSeason(day);
+  let first = seen;
+  if (share(picture!) < 0.7 && !isFinal(first)) {
+    const others = days.filter(({ day }) => day.startsWith(String(year)) && isFinal(day));
+    for (const candidate of others.toSorted((a, b) => rank(a) - rank(b)).slice(0, TRIES)) {
+      const found = await fetch(candidate, "Was it already lost on");
+      if (!found) continue;
+      keep(candidate.day, found.picture);
+      if (share(found.picture) < 0.7) first = candidate.day;
+      break;
+    }
+  }
+
+  const ground: Ground = {
+    parcel,
+    references,
+    period: [Number(`${year}0101`), Number(lastDay)],
+    days: [...products.keys()].sort(),
+    async open(day) {
+      const known = pictures.get(day);
+      if (known) return known;
+      const { picture } = await download(world, products.get(day)!, area);
+      keep(day, picture);
+      return picture;
+    },
+    view: (day) => views.get(day),
+  };
+  return { ground, first };
+}
+
+/** The parcel around a pixel, and the area that the map shows. */
+function around({ tile, column, row }: Omit<Parcel, "width" | "height">) {
   const half = (SIDE - 1) / 2;
   const parcel = fit({ tile, column: column - half, row: row - half, width: SIDE, height: SIDE });
   const start = (at: number) => Math.min(Math.max(at + half - MAP / 2, 0), IMAGE - MAP);
@@ -98,15 +245,33 @@ function around(latitude: number, longitude: number): { parcel: Parcel; area: Re
   return { parcel, area };
 }
 
-/** Pictures of a place taken while trees have their leaves: the latest ones and the clearest. */
-async function candidates(parcel: Parcel, year?: string): Promise<Candidate[]> {
+/** Pictures of a place taken while trees have their leaves. */
+async function inLeaf(parcel: Parcel): Promise<Candidate[]> {
   const { latitude } = middle(parcel);
-  const found: Candidate[] = await search(parcel, json, year ? { date: year } : { clouds: 60 });
-  const good = found.filter(({ day }) => hasLeaves(latitude, day));
-  const latest = year ? [] : good.slice(0, CHOICE / 2);
-  const others = good.slice(latest.length).sort((a, b) => a.clouds - b.clouds);
+  const found: Candidate[] = await search(parcel, json, { clouds: CLOUDS, limit: 1_000 });
+  return found.filter(({ day }) => hasLeaves(latitude, day) && day <= yesterday());
+}
+
+/** Some pictures of a year, the clearest ones. Without a year, the latest ones and the clearest. */
+function choose(archive: Candidate[], year?: string): Candidate[] {
+  // Without a year, pictures that can open an agreement come first.
+  const recent = archive.filter(({ day }) => day >= FIRST_YEAR);
+  if (!year && recent.length >= CHOICE) archive = recent;
+  const latest = year ? [] : archive.slice(0, CHOICE / 2);
+  const others = archive
+    .slice(latest.length)
+    .filter(({ day }) => !year || day.startsWith(year))
+    .sort((a, b) => a.clouds - b.clouds);
   const chosen = [...latest, ...others.slice(0, CHOICE - latest.length)];
   return chosen.sort((a, b) => b.day.localeCompare(a.day));
+}
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10).replaceAll("-", "");
+}
+
+function yesterday(): string {
+  return daysAfter(today(), -1);
 }
 
 /** Clouds that matter: below 10 %, the latest picture is better than the clearest. */

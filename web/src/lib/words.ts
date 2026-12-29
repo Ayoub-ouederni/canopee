@@ -78,6 +78,10 @@ const REFUSALS: Record<string, string> = {
   AlreadyReported: "This picture shows no forest either. Only a picture of the forest can answer.",
   AlreadyAnswered: "A later picture already showed that the forest was still there.",
   NotAnAnswer: "To answer, a picture must be taken in the 30 days that follow the loss.",
+  EndsOutOfSeason:
+    "The period must end in the season of a reference: at most 30 days from its date. Otherwise nobody could show a loss at the end.",
+  OutOfSeason:
+    "Trees can be bare at this time of the year. A loss only counts in the season of the references: at most 30 days from the date of one of them.",
   TooLate: "The time to bring pictures is over.",
   TooEarly: "The time to answer is not over yet.",
   AlreadySettled: "This agreement is closed.",
@@ -91,7 +95,8 @@ export function explain(error: unknown): { name: string; text: string } {
   const { reason, message } = error as { reason?: string; message?: string };
   if (reason) return { name: reason, text: REFUSALS[reason] ?? "The contract refused." };
   // Browsers throw a TypeError when a request does not reach its server.
-  if (error instanceof TypeError) return { name: NO_ANSWER, text: "The network is out of reach." };
+  if (error instanceof TypeError)
+    return { name: NO_ANSWER, text: "A server does not answer. Try again in a minute." };
   return { name: NO_ANSWER, text: `${message ?? error}.`.replace(/([.!?])\.$/, "$1") };
 }
 

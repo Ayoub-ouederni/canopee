@@ -3,7 +3,7 @@ import type { Chosen } from "../App";
 import { middle } from "../../../sdk/place.js";
 import type { World } from "../lib/world";
 import { coordinates, date } from "../lib/words";
-import { Result, Source, useReading } from "./Reading";
+import { Result, useReading } from "./Reading";
 import { Sheet } from "./Sheet";
 
 /** The places of the demo, and the day that shows each one best. */
@@ -72,14 +72,13 @@ export function Look({ world, chosen, onChoose }: Props) {
       <div className="reading">
         <h1>This contract looks at the forest before it pays.</h1>
         <p className="lead">
-          A fund locks money for a community. A Stellar contract opens the signed satellite file
-          itself, reads the parcel, and pays while the forest stands. Neither side can change the
-          answer.
+          A fund locks money for a community. No oracle and no judge: a Stellar contract checks the
+          signature of the satellite file, decodes its pixels, and pays if the forest still stands
+          at the end.
         </p>
-        <Result reading={answer.reading} parcel={chosen.parcel}>
+        <Result world={world} answer={answer} parcel={chosen.parcel}>
           {(clear, forest) => sentence(chosen, day, clear, forest)}
         </Result>
-        <Source world={world} {...answer} />
       </div>
     </section>
   );
@@ -90,7 +89,7 @@ function sentence(chosen: Chosen, day: string, clear: number, forest: number): s
     return "Haze hides a real forest, and the contract is fooled for one day. That is why one picture never takes the money away: it only freezes it. The picture of 31 July shows the whole forest.";
   }
   if (clear < 0.9)
-    return "Clouds cover this land. The contract does not guess: it gives no answer.";
+    return "Clouds or shadows hide this land. The contract does not guess: it gives no answer.";
   if (chosen.place === "field") {
     return day === "20240716"
       ? "This is a crop. On this one day it passes for a forest, so one picture proves nothing: an agreement needs three, from three different years."

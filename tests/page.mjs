@@ -1,5 +1,5 @@
 /**
- * Plays the whole page like a visitor, in a real browser and on the test network. It takes four
+ * Plays the whole page like a visitor, in a real browser and on the test network. It takes six
  * minutes, so `npm test` leaves it out: use `npm run test:page`, or `npm run test:page webkit`.
  *
  * The browser comes with `npx playwright install chromium`. With `ADDRESS=https://…`, it plays a page
@@ -30,23 +30,32 @@ const step = async (what, job) => {
 /** Waits for the answer of the contract, after the immediate reading of the browser. */
 const answered = (section = "#look") =>
   page.locator(section).getByText("Read just now by contract").waitFor();
-const show = async (day, who) => {
-  await page.locator(".who button").filter({ hasText: who }).click();
-  await page.locator(".pictures button").filter({ hasText: day }).click();
+/** What a visitor does with an agreement, in one section of the page. */
+const boardIn = (section) => {
+  const board = page.locator(section);
+  const press = (text) => board.getByRole("button", { name: text, exact: true }).click();
+  return {
+    says: (text) => board.getByText(text).waitFor(),
+    async lock() {
+      await press("Lock the money");
+      const ready = board.locator(".pictures button:enabled").first();
+      await ready.waitFor().catch(async (error) => {
+        console.log(await board.locator(".journal").innerText());
+        throw error;
+      });
+    },
+    async show(day, who) {
+      await board.locator(".who button").filter({ hasText: who }).click();
+      await board.locator(".pictures button").filter({ hasText: day }).click();
+    },
+    settle: () => press("Move the money"),
+    async money() {
+      const shares = await board.locator(".money > div:not(.empty)").allInnerTexts();
+      return Object.fromEntries(shares.map((share) => share.split(/\s*\n\s*/)));
+    },
+  };
 };
-const lock = async () => {
-  await button("Lock the money").click();
-  const ready = page.locator(".pictures button:enabled").first();
-  await ready.waitFor().catch(async (error) => {
-    console.log(await page.locator(".journal").innerText());
-    throw error;
-  });
-};
-const settle = () => button("Move the money").click();
-const money = async () => {
-  const shares = await page.locator("#play .money > div:not(.empty)").allInnerTexts();
-  return Object.fromEntries(shares.map((share) => share.split(/\s*\n\s*/)));
-};
+const { lock, show, says, settle, money } = boardIn("#play");
 
 try {
   await page.goto(ADDRESS);
@@ -87,13 +96,17 @@ try {
     for (const i of refusals.keys()) {
       await page.locator(".cheats li").nth(i).getByRole("button").click();
     }
-    await page.waitForFunction(
+    const sent = page.waitForFunction(
       (count) =>
         [...document.querySelectorAll(".proof")].filter((proof) =>
           proof.textContent.startsWith("Your refused transaction"),
         ).length === count,
       refusals.length,
     );
+    await sent.catch(async (error) => {
+      console.log(await page.locator(".cheats").innerText());
+      throw error;
+    });
     const names = await page.locator(".answer code").allInnerTexts();
     assert.deepEqual(names, refusals);
   });
@@ -102,15 +115,15 @@ try {
     await story("Only the good photo");
     await lock();
     await show("4 Sept 2025", "village");
-    await page.getByText("The contract sees the forest").waitFor();
+    await says("The contract sees the forest");
     await show("22 Aug 2026", "neighbour");
-    await page.getByText("The contract sees a loss").waitFor();
+    await says("The contract sees a loss");
     // Taken after the period, but in time to answer: it only shows no forest either.
     await show("4 Sept 2026", "village");
-    await page.locator(".journal").getByText("AlreadyReported").waitFor();
+    await says("AlreadyReported");
     assert.deepEqual(await money(), { "Frozen in the contract": "850", Village: "200" });
     await settle();
-    await page.getByText("The contract now remembers these pixels").waitFor();
+    await says("The contract now remembers these pixels");
     assert.deepEqual(await money(), { Fund: "800", Village: "200", Neighbour: "50" });
   });
   await step("the donor sees the four transactions", async () => {
@@ -122,18 +135,18 @@ try {
     await story("A hazy last day");
     await lock();
     await show("16 July 2026", "neighbour");
-    await page.getByText("The contract sees a loss").waitFor();
+    await says("The contract sees a loss");
     await show("31 July 2026", "village");
-    await page.getByText("The contract sees the forest").waitFor();
+    await says("The contract sees the forest");
     await settle();
-    await page.getByText("The village has its 1,000 dollars").waitFor();
+    await says("The village has its 1,000 dollars");
   });
   await step("the square of the visitor stands, and the village is paid", async () => {
     await story("The square you placed");
     await lock();
     await show("22 Aug 2026", "village");
     await settle();
-    await page.getByText("The village has its 1,000 dollars").waitFor();
+    await says("The village has its 1,000 dollars");
     assert.deepEqual(await money(), { Fund: "50", Village: "1,000" });
   });
   await step("a forest that is not in the repository, with a picture of this year", async () => {
@@ -141,6 +154,20 @@ try {
     await button("Look there").click();
     await answered("#anywhere");
     assert.match(await page.locator("#anywhere .grids").innerText(), /100 %\s+forest/);
+  });
+  await step("a real clearing that is not in the repository: play money, then a loss", async () => {
+    const own = boardIn("#anywhere");
+    await button("Cleared in 2026, Papua").click();
+    await answered("#anywhere");
+    await button("Was it a forest before?").click();
+    await own.lock();
+    // The first day of the tip: a loss that is old enough for the money to move now.
+    const [day] = /\d+ \w+ \d{4}/.exec(await page.locator("#anywhere .tip").innerText());
+    await own.show(day, "neighbour");
+    await own.says("The contract sees a loss");
+    await own.settle();
+    await own.says("The contract now remembers these pixels");
+    assert.deepEqual(await own.money(), { Fund: "800", Village: "200", Neighbour: "50" });
   });
   await step("without the network, the page still reads the signed file", async () => {
     await page.route(/stellar\.org|gateway\.fm/, (route) => route.abort());

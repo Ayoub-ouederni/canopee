@@ -32,6 +32,11 @@ export function App() {
     );
   }, []);
 
+  const follow = (played: Played) => {
+    setPlayed(played);
+    location.hash = "follow";
+  };
+
   return (
     <>
       <header className="top">
@@ -41,9 +46,9 @@ export function App() {
         <nav aria-label="Sections">
           <a href="#look">Look</a>
           <a href="#play">Play</a>
+          <a href="#anywhere">Your forest</a>
           <a href="#cheat">Cheat</a>
           <a href="#follow">Follow the money</a>
-          <a href="#anywhere">Your forest</a>
           <a href="#method">How it knows</a>
         </nav>
         <span className="network">Stellar test network</span>
@@ -51,17 +56,10 @@ export function App() {
       {world && chosen ? (
         <main>
           <Look world={world} chosen={chosen} onChoose={setChosen} />
-          <Play
-            world={world}
-            chosen={chosen}
-            onFollow={(played) => {
-              setPlayed(played);
-              location.hash = "follow";
-            }}
-          />
+          <Play world={world} chosen={chosen} onFollow={follow} />
+          <Anywhere world={world} onFollow={follow} />
           <Cheats world={world} />
           <Follow world={world} own={played} />
-          <Anywhere world={world} />
           <Method world={world} />
         </main>
       ) : (

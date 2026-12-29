@@ -266,7 +266,7 @@ footer {
 }
 
 .sheet image,
-.thumb image {
+.thumb:not(.infrared) image {
   filter: brightness(1.5) saturate(1.06);
 }
 
@@ -375,7 +375,7 @@ footer {
 
 /* These say the year and the clouds: they need more room. */
 #anywhere .days {
-  grid-template-columns: repeat(auto-fit, minmax(4.4rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
 }
 
 .days button {
@@ -648,6 +648,14 @@ figcaption b {
   border: 1px solid var(--ink);
 }
 
+.thumb.unopened {
+  display: grid;
+  place-items: center;
+  font-size: 0.82rem;
+  color: var(--soft);
+  background: var(--paper);
+}
+
 .thumb .halo {
   stroke-width: 0.5;
 }
@@ -669,10 +677,20 @@ figcaption b {
   border-left: 4px solid var(--ochre);
 }
 
-.pictures {
+.pictures,
+.proofs {
   display: flex;
   flex-wrap: wrap;
   gap: 0.8rem;
+}
+
+.proofs {
+  font-size: 0.86rem;
+}
+
+.proofs .thumb {
+  width: 7.4rem;
+  margin-bottom: 0.3rem;
 }
 
 .pictures button {
@@ -891,6 +909,14 @@ small {
   gap: 2rem 3rem;
 }
 
+.board {
+  display: grid;
+  gap: 1.6rem;
+  padding-top: 1.6rem;
+  border-top: 1px solid var(--ink);
+  scroll-margin-top: 4rem;
+}
+
 .land .sheet image {
   filter: none;
 }
@@ -994,7 +1020,19 @@ small {
     font-size: 16px;
   }
 
+  .top {
+    gap: 1.2rem;
+  }
+
+  /* The whole menu does not fit: it slides under the finger. */
   .top nav {
+    gap: 1.2rem;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+
+  .network {
     display: none;
   }
 

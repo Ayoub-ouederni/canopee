@@ -1,28 +1,37 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { middle } from "../../../sdk/place.js";
-import { explore, open, teachKey, type Visit } from "../lib/anywhere";
-import type { World } from "../lib/world";
+import { explore, findGround, open, teachKey, type Offer, type Visit } from "../lib/anywhere";
+import type { Played } from "../lib/game";
+import type { Pixel, World } from "../lib/world";
 import { coordinates, date, explain } from "../lib/words";
-import { Result, Source, useReading } from "./Reading";
+import { Board } from "./Board";
+import { Result, useReading } from "./Reading";
 import { Sheet } from "./Sheet";
 
-const PLACES = [
+const PLACES: { name: string; at: string; year?: string }[] = [
   { name: "Ituri, DR Congo", at: "1.42, 28.58" },
   { name: "Manu, Peru", at: "-11.86, -71.72" },
   { name: "Danum, Borneo", at: "4.97, 117.8" },
   { name: "Białowieża, Poland", at: "52.74, 23.87" },
   { name: "Black Forest, Germany", at: "48.6, 8.24" },
   { name: "Open woodland, Zambia", at: "-12.6, 28" },
+  { name: "Cleared in 2026, Papua", at: "-7.8973, 140.5951", year: "2026" },
 ];
 
 /** Years of the pictures that the contract can read. Without a year, the latest ones. */
 const YEARS = Array.from({ length: new Date().getFullYear() - 2017 }, (_, i) => String(2018 + i));
 
-export function Anywhere({ world }: { world: World }) {
+interface Props {
+  world: World;
+  onFollow(played: Played): void;
+}
+
+export function Anywhere({ world, onFollow }: Props) {
   const [typed, setTyped] = useState("");
   const [year, setYear] = useState("");
   const [visit, setVisit] = useState<Visit>();
   const [problem, setProblem] = useState<string>();
+  const [isLeaving, setLeaving] = useState(false);
   const round = useRef(0);
 
   /** Shows the steps of a visit one after the other, until the visitor asks for something else. */
@@ -32,10 +41,12 @@ export function Anywhere({ world }: { world: World }) {
     try {
       for await (const visit of visits) {
         if (turn !== round.current) return;
+        setLeaving(false);
         setVisit(visit);
       }
     } catch (error) {
       if (turn !== round.current) return;
+      setLeaving(false);
       setProblem(explain(error).text);
       setVisit((visit) => visit && { ...visit, status: undefined });
     }
@@ -46,6 +57,7 @@ export function Anywhere({ world }: { world: World }) {
     const [, latitude, longitude] = /^\s*(-?[\d.]+)[\s,;]+(-?[\d.]+)\s*$/.exec(place) ?? [];
     if (!latitude) return setProblem("Write a latitude and a longitude, such as 1.42, 28.58.");
     setVisit(undefined);
+    setLeaving(true);
     void follow(explore(world, Number(latitude), Number(longitude), year));
   };
   const submit = (event: FormEvent) => {
@@ -59,13 +71,14 @@ export function Anywhere({ world }: { world: World }) {
         <h2>Try your own forest</h2>
         <p className="lead">
           Nothing is prepared here. Choose a place on Earth: your browser finds a clear picture in
-          the public archives, cuts out the land, and asks the same contract.
+          the public archives, cuts out the land, and asks the same contract. Then lock play money
+          for it.
         </p>
       </div>
       <div className="body">
         <div className="places" role="group" aria-label="Forests of the world">
-          {PLACES.map(({ name, at }) => (
-            <button key={name} aria-pressed={typed === at} onClick={() => go(at, year)}>
+          {PLACES.map(({ name, at, year: when = year }) => (
+            <button key={name} aria-pressed={typed === at} onClick={() => go(at, when)}>
               {name}
             </button>
           ))}
@@ -95,12 +108,14 @@ export function Anywhere({ world }: { world: World }) {
           <button>Look there</button>
         </form>
         {problem && <p className="problem">{problem}</p>}
+        {isLeaving && <p role="status">Looking for this place in the grid of the satellites…</p>}
         {visit && (
           <Land
             world={world}
             visit={visit}
             onChange={setVisit}
             onOpen={(chosen) => void follow(open(world, visit, chosen))}
+            onFollow={onFollow}
           />
         )}
       </div>
@@ -113,12 +128,23 @@ interface LandProps {
   visit: Visit;
   onChange(visit: Visit): void;
   onOpen(chosen: Visit["days"][number]): void;
+  onFollow(played: Played): void;
 }
 
-function Land({ world, visit, onChange, onOpen }: LandProps) {
+function Land({ world, visit, onChange, onOpen, onFollow }: LandProps) {
   const { parcel, area, days, chosen, picture, image, size, status } = visit;
   const answer = useReading(world, picture, parcel);
   const [teaching, setTeaching] = useState(false);
+  /** The land of the last agreement that the visitor asked for, and the picture they had seen. */
+  const [offer, setOffer] = useState<Offer & { seen: string }>();
+  const pixels = answer.reading?.pixels;
+  const share = (test: (pixel: Pixel) => boolean) =>
+    pixels ? pixels.filter(test).length / pixels.length : 0;
+  const isClear = share(({ clear }) => clear) >= 0.9;
+  const isForest = share(({ clear, forest }) => clear && forest) >= 0.7;
+  const place = `${chosen?.product} ${parcel.column} ${parcel.row}`;
+  const board = useRef<HTMLDivElement>(null);
+  useEffect(() => board.current?.scrollIntoView({ block: "nearest" }), [offer]);
 
   const teach = async () => {
     setTeaching(true);
@@ -152,7 +178,7 @@ function Land({ world, visit, onChange, onOpen }: LandProps) {
               area={area}
               image={image}
               parcel={parcel}
-              pixels={answer.reading?.pixels}
+              pixels={pixels}
               onMove={(parcel) => onChange({ ...visit, parcel })}
             />
             <p className="source">
@@ -161,10 +187,18 @@ function Land({ world, visit, onChange, onOpen }: LandProps) {
             </p>
           </div>
           <div className="reading">
-            <Result reading={answer.reading} parcel={parcel}>
-              {(clear, forest) => sentence(clear, forest)}
+            <Result world={world} answer={answer} parcel={parcel}>
+              {sentence}
             </Result>
-            <Source world={world} {...answer} />
+            {isClear && !answer.refusal && (
+              <Lock
+                key={place}
+                world={world}
+                visit={visit}
+                isForest={isForest}
+                onOffer={(offer) => setOffer({ ...offer, seen: chosen!.day })}
+              />
+            )}
             {answer.refusal?.name === "UnknownKey" && (
               <p>
                 <button className="main" disabled={teaching} onClick={teach}>
@@ -179,19 +213,74 @@ function Land({ world, visit, onChange, onOpen }: LandProps) {
           </div>
         </div>
       )}
+      {offer && (
+        <div ref={board} className="board">
+          <Board
+            key={`${offer.seen} ${offer.ground.parcel.column} ${offer.ground.parcel.row}`}
+            world={world}
+            ground={offer.ground}
+            tips={{
+              Waiting: advise(offer),
+              Standing: "While you wait, be the neighbour and try another picture.",
+            }}
+            onFollow={onFollow}
+          />
+        </div>
+      )}
     </>
   );
 }
 
-function sentence(clear: number, forest: number) {
-  if (clear < 0.9) return "Clouds cover this land. The contract gives no answer: try another day.";
+interface LockProps {
+  world: World;
+  visit: Visit;
+  isForest: boolean;
+  onOffer(offer: Offer): void;
+}
+
+/** From a picture to an agreement: finds the older pictures that the contract asks for. */
+function Lock({ world, visit, isForest, onOffer }: LockProps) {
+  const [status, setStatus] = useState<string>();
+  const [problem, setProblem] = useState<string>();
+  const isHere = useRef(true);
+  useEffect(() => {
+    isHere.current = true;
+    return () => void (isHere.current = false);
+  }, []);
+
+  const prepare = async () => {
+    setProblem(undefined);
+    setStatus("Looking for older pictures…");
+    try {
+      const offer = await findGround(world, visit, setStatus);
+      if (isHere.current) onOffer(offer);
+    } catch (error) {
+      setProblem(explain(error).text);
+    }
+    setStatus(undefined);
+  };
+  return (
+    <div>
+      <button className="main" disabled={!!status} onClick={prepare}>
+        {isForest ? "Lock play money for this land" : "Was it a forest before?"}
+      </button>
+      {status && <p role="status">{status}</p>}
+      {problem && <p className="problem">{problem}</p>}
+    </div>
+  );
+}
+
+function advise({ first, seen }: Offer & { seen: string }): string {
+  if (first === seen) return `Show the picture that you looked at: ${date(seen)}.`;
+  return `Show the picture of ${date(first)}. With the one that you looked at, of ${date(seen)}, the money could not move yet.`;
+}
+
+function sentence(clear: number, forest: number): string {
+  if (clear < 0.9) {
+    return "Clouds, shadows or something unknown hide a part of this land. The contract gives no answer: try another day.";
+  }
   if (forest >= 0.9) {
-    return (
-      <>
-        A dense forest. With two more pictures like this one, from other years, a fund can lock
-        money for it: that is what the command <code>npm run agree</code> does.
-      </>
-    );
+    return "A dense forest. If it was one in three earlier years too, a fund can lock money for it.";
   }
   if (forest >= 0.7) return "Mostly forest, but an agreement can only start from 90 %.";
   return "The contract does not call this a forest. Its rule knows dense forests in leaf. It misses open woodland and dry forests.";

@@ -49,6 +49,8 @@ export function Follow({ world, own }: Props) {
     return () => void (current = false);
   }, [world, id, own]);
 
+  const view = (day: string) =>
+    own?.id === id ? own.ground.view(day) : world.view(agreement!.parcel, day);
   // In order: creation, one per picture, settlement.
   const transactions =
     own?.id === id
@@ -94,11 +96,7 @@ export function Follow({ world, own }: Props) {
                 title={`${(agreement.amount + agreement.bounty).toLocaleString("en")} dollars locked`}
                 transaction={transactions[0]}
                 picture={
-                  <Thumb
-                    world={world}
-                    parcel={agreement.parcel}
-                    day={agreement.references.at(-1)!}
-                  />
+                  <Thumb parcel={agreement.parcel} view={view(agreement.references.at(-1)!)} />
                 }
               >
                 Forest on the pictures of {agreement.references.map(date).join(", ")}. The village
@@ -110,11 +108,7 @@ export function Follow({ world, own }: Props) {
                   title={`Picture of ${date(verdict.acquired_on)}`}
                   transaction={transactions[1 + i]}
                   picture={
-                    <Thumb
-                      world={world}
-                      parcel={agreement.parcel}
-                      day={String(verdict.acquired_on)}
-                    />
+                    <Thumb parcel={agreement.parcel} view={view(String(verdict.acquired_on))} />
                   }
                 >
                   The contract sees{" "}

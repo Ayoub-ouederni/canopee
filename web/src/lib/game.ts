@@ -1,13 +1,20 @@
 /**
  * One visitor plays an agreement on the test network.
  *
- * A loss is remembered for ever by the contract, so each visitor gets a private copy of it: the same
+ * The contract remembers a loss, so each visitor gets a private copy of it: the same
  * code, already on the network, at another address.
  */
 import { contract, Keypair } from "@stellar/stellar-sdk";
-import { fromHex, toHex } from "../../../sdk/evidence.js";
+import { fromHex, prepare, toHex, weigh } from "../../../sdk/evidence.js";
 import { askFriendbot, retry } from "../../../sdk/network.js";
-import type { Contracts, Parcel, World } from "./world";
+import {
+  bytes,
+  type Contracts,
+  type Ground,
+  type OpenPicture,
+  type Parcel,
+  type World,
+} from "./world";
 import { toDollars, toUnits } from "./words";
 
 /** Seconds that everyone has to answer a picture. A real agreement gives at least 30 days. */
@@ -58,6 +65,7 @@ export interface Agreement {
 /** An agreement that the visitor played, with its transactions: creation, pictures, settlement. */
 export interface Played extends Agreement {
   transactions: string[];
+  ground: Ground;
 }
 
 /** Reads an agreement from the network. */
@@ -97,6 +105,7 @@ export class Game {
   private constructor(
     private readonly world: World,
     private readonly contracts: Contracts,
+    readonly ground: Ground,
     readonly copy: string,
     readonly id: string,
     readonly people: Record<Person, string>,
@@ -105,11 +114,10 @@ export class Game {
   /** Creates the test accounts, the copy of the contract, the references and the agreement. */
   static async start(
     world: World,
-    parcel: Parcel,
-    references: string[],
-    period: [number, number],
+    ground: Ground,
     log: <T>(what: string, job: () => Promise<T>) => Promise<T>,
   ): Promise<Game> {
+    const { parcel, period } = ground;
     const [fund, helper] = [Keypair.random(), Keypair.random()];
     await log("Two test accounts", () => Promise.all([fund, helper].map(askFriendbot)));
 
@@ -120,18 +128,20 @@ export class Game {
     // Its failure is dealt with below, where the money is needed.
     money.catch(() => {});
     const copy = await log("Your own copy of the contract", () => deployCopy(world, helper));
-    const { agreement } = await world.contracts(helper, copy.address);
+    const helping = await world.contracts(helper, copy.address);
+    const references = await Promise.all(ground.references.map(ground.open));
     await log("The contract reads three old pictures", async () => {
-      const evidence = await Promise.all(
-        references.map((day) => world.evidence(day, parcel, true)),
-      );
-      const parts = evidence.flatMap(({ classes, near, short }) => [classes, near, short]);
-      const size = parts.reduce((sum, part) => sum + part.data.length + part.siblings.length, 0);
+      const evidence = [];
+      for (const picture of references) {
+        evidence.push(await bring(world, helping, picture, parcel));
+      }
+      const read = (evidence: unknown[]) => helping.agreement.send("record", { parcel, evidence });
       // One transaction carries 132 KB. Some parcels need one transaction per picture.
-      if (size < 125_000) return agreement.send("record", { parcel, evidence });
-      for (const one of evidence.slice(1))
-        await agreement.send("record", { parcel, evidence: [one] });
-      return agreement.send("record", { parcel, evidence: evidence.slice(0, 1) });
+      const size = evidence.reduce((sum, one) => sum + weigh(one), 0);
+      const isChecked = evidence.every(({ origin }) => origin.tag === "Recorded");
+      if (isChecked && size < 125_000) return read(evidence);
+      for (const one of evidence.slice(1)) await read([one]);
+      return read(evidence.slice(0, 1));
     });
     await money;
 
@@ -142,7 +152,7 @@ export class Game {
       beneficiary: village.publicKey(),
       token: world.deployment.test_dollar.address,
       parcel,
-      references: world.names(references),
+      references: references.map(({ product, key }) => ({ product, key: fromHex(key) })),
       first_day: period[0],
       last_day: period[1],
       amount: toUnits(1_000),
@@ -159,12 +169,13 @@ export class Game {
       village: village.publicKey(),
       neighbour: neighbour.publicKey(),
     };
-    return new Game(world, contracts, copy.address, toHex(result), people);
+    return new Game(world, contracts, ground, copy.address, toHex(result), people);
   }
 
-  /** Someone brings a picture. The receipt is checked again, in this very transaction. */
-  async show(day: string, parcel: Parcel, who: Person) {
-    const evidence = await this.world.evidence(day, parcel);
+  /** Someone brings a picture. */
+  async show(day: string, who: Person) {
+    const { parcel, open } = this.ground;
+    const evidence = await bring(this.world, this.contracts, await open(day), parcel);
     const args = { id: fromHex(this.id), evidence, reporter: this.people[who] };
     return this.contracts.agreement.send("submit", args);
   }
@@ -176,6 +187,13 @@ export class Game {
   follow(): Promise<Agreement> {
     return follow(this.world, this.id, this.copy);
   }
+}
+
+/** Evidence that the contracts accept, even if they do not know the picture or its key yet. */
+function bring(world: World, { reader }: Contracts, picture: OpenPicture, parcel: Parcel) {
+  const issuer = () => bytes(`issuer/${picture.product}`);
+  const report = (what: string, hash: string) => console.info(what, hash);
+  return prepare(world.prover, picture, parcel, reader, async () => reader, issuer, report);
 }
 
 async function deployCopy(world: World, keypair: Keypair) {
