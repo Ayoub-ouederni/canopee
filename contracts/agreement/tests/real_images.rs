@@ -1,18 +1,21 @@
-//! The stories of the demo, with the real reader and real signed images.
+//! The stories of the demo, with the real readers and real signed images.
 
 mod world;
 
 use canopee_agreement::{
-    AgreementContract, AgreementContractClient, AgreementError, Outcome, Terms,
+    AgreementContract, AgreementContractClient, AgreementError, Outcome, Readers, Terms,
 };
+use canopee_radar::{RadarContract, RadarContractClient};
 use canopee_reader::ReaderContract;
+use canopee_reader_interface::radar::Band;
 use canopee_reader_interface::{Parcel, Picture, ReaderClient};
 use canopee_test_dollar::{TestDollar, TestDollarClient};
-use canopee_testkit::{self as testkit, CUT, FIELD, HAZE, LOST, STANDING};
+use canopee_testkit::radar::{echo, PASSES, REFERENCES};
+use canopee_testkit::{self as testkit, CLEARING, CUT, FIELD, HAZE, LOST, RAIN, STANDING};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::token::TokenClient;
 use soroban_sdk::{vec, Address, Bytes, BytesN, Env, Vec};
-use world::{count, outcome, readers, refusal, Refusal, DAY};
+use world::{count, outcome, refusal, Refusal, DAY};
 
 const DOLLAR: i128 = 10_000_000;
 /// 29 December 2026.
@@ -21,6 +24,7 @@ const NOW: u64 = 1_798_502_400;
 struct Story {
     env: Env,
     reader: ReaderClient<'static>,
+    radar: RadarContractClient<'static>,
     agreement: AgreementContractClient<'static>,
     money: TokenClient<'static>,
     fund: Address,
@@ -34,17 +38,20 @@ fn story() -> Story {
     env.ledger().set_timestamp(NOW);
     let [admin, fund, village, neighbour] = core::array::from_fn(|_| Address::generate(&env));
     let reader = env.register(ReaderContract, (&admin, 30 * DAY));
-    let agreement = env.register(AgreementContract, (readers(&reader), 3 * DAY));
+    let radar = env.register(RadarContract, (&reader,));
+    let readers = Readers { photos: reader.clone(), radar: radar.clone() };
+    let agreement = env.register(AgreementContract, (readers, 3 * DAY));
     let reader = ReaderClient::new(&env, &reader);
-    for year in [2023, 2024, 2025, 2026] {
-        let der = Bytes::from_slice(&env, &testkit::certificate(year * 10_000));
+    let radar = RadarContractClient::new(&env, &radar);
+    for day in testkit::KEY_DAYS {
+        let der = Bytes::from_slice(&env, &testkit::certificate(day));
         reader.add_certificate(&der, &None);
     }
     let dollar = env.register(TestDollar, ());
     TestDollarClient::new(&env, &dollar).mint(&fund, &(10_000 * DOLLAR));
     let agreement = AgreementContractClient::new(&env, &agreement);
     let money = TokenClient::new(&env, &dollar);
-    Story { reader, agreement, money, env, fund, village, neighbour }
+    Story { reader, radar, agreement, money, env, fund, village, neighbour }
 }
 
 impl Story {
@@ -95,6 +102,17 @@ impl Story {
         let parcel = self.agreement.agreement(id).unwrap().terms.land.get_unchecked(plot);
         let picture = self.read(day, &parcel);
         self.agreement.try_submit(id, &plot, &picture, who).map(Result::unwrap)
+    }
+
+    /// Has both bands of some radar images read for a parcel, and returns their names.
+    fn echoes(&self, days: &[u32], place: (u32, u32)) -> Vec<Picture> {
+        let pictures = days.iter().map(|day| {
+            let [vh, vv] = [Band::Vh, Band::Vv].map(|band| echo(&self.env, *day, place, band));
+            self.radar.read(&vh, &self.parcel(place));
+            self.radar.read(&vv, &self.parcel(place));
+            Picture { product: vh.product, key: vh.key }
+        });
+        Vec::from_iter(&self.env, pictures)
     }
 
     fn settle(&self, id: &BytesN<32>, plots: &[u32]) -> Result<Vec<Outcome>, AgreementError> {
@@ -234,4 +252,37 @@ fn a_picture_must_be_read_first() {
     assert_eq!(submit(), Ok(outcome(81, 0, 0)));
     let other = story.submit(&id, 0, 20250904, &story.fund);
     assert_eq!(other, refusal(AgreementError::OutsidePeriod));
+}
+
+/// In the east of Pará, 37 photos from December to April did not show this forest: the radar did.
+#[test]
+fn the_radar_sees_the_forest_under_the_rain() {
+    let story = story();
+    let references = [20210811, 20230930, 20240825];
+    let mut terms = story.terms(&[RAIN, CLEARING], &references, (20250801, 20260320));
+    terms.radar = true;
+    let id = story.agreement.create(&terms, &0);
+    let nothing = |plot| {
+        let photo = story.submit(&id, plot, 20260117, &story.village);
+        assert_eq!(photo, refusal(AgreementError::NothingToSee));
+    };
+    nothing(0);
+    nothing(1);
+    let ask = |plot, place| {
+        let (passes, older) = (story.echoes(&PASSES, place), story.echoes(&REFERENCES, place));
+        let result = story.agreement.try_submit_radar(&id, &plot, &passes, &older);
+        result.map(Result::unwrap)
+    };
+    assert_eq!(ask(0, RAIN), Ok(outcome(81, 0, 0)));
+    // The second parcel was cleared in the summer. The radar proves nothing for it, and a photo of
+    // August shows the loss.
+    assert_eq!(ask(1, CLEARING), refusal(AgreementError::ChangedOnRadar));
+    let loss = outcome(0, 54, 27);
+    assert_eq!(story.submit(&id, 1, 20250812, &story.neighbour), Ok(loss));
+
+    story.wait(20);
+    assert_eq!(story.settle(&id, &[0, 1]).unwrap(), vec![&story.env, outcome(81, 0, 0), loss]);
+    // 500 dollars for the forest, and the advance of the other parcel, which is never taken back. The
+    // neighbour gets 16.67 dollars.
+    assert_eq!(story.balances(), [9_383, 600, 16, 0]);
 }

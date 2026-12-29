@@ -16,6 +16,7 @@ canopee-reader-interface.workspace = true
 soroban-sdk = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
+canopee-radar.workspace = true
 canopee-reader.workspace = true
 canopee-test-dollar.workspace = true
 canopee-testkit.workspace = true

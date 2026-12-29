@@ -1,7 +1,9 @@
-//! Small radar images made for the tests, in the format of Copernicus, and signed with a test key.
+//! Radar images for the tests.
 //!
-//! They show 6 x 4 km around [`super::STANDING`]. A test says how strong the echo is at each place,
-//! so it knows what the contract must find.
+//! - [`echo`] gives the pieces of the real signed images of the demo.
+//! - [`Scene`] makes small images in the format of Copernicus, signed with a test key. They show 6 x
+//!   4 km around [`super::STANDING`]. A test says how strong the echo is at each place, so it knows
+//!   what the contract must find.
 
 use canopee_core::radar::ground::{project, Grid};
 use canopee_core::radar::product::{self, find, File, Product};
@@ -15,6 +17,76 @@ use num_bigint::BigUint;
 use sha2::{Digest, Sha256};
 use soroban_sdk::{Bytes, BytesN, Env, String, Vec};
 use std::f64::consts::PI;
+
+/// The three passes of the demo over [`super::RAIN`] and [`super::CLEARING`], in the rainy season.
+pub const PASSES: [u32; 3] = [20260116, 20260209, 20260305];
+/// Older images of the same season.
+pub const REFERENCES: [u32; 6] = [20230120, 20230213, 20240127, 20240220, 20250121, 20250214];
+
+/// Everything that proves what a real image shows of a parcel of the demo, in one band.
+pub fn echo(env: &Env, day: u32, parcel: (u32, u32), band: Band) -> RadarEvidence {
+    let folder = format!("radar/{day}");
+    let name = if parcel == super::RAIN { "rain" } else { "clearing" };
+    let kind = if band == Band::Vh { "vh" } else { "vv" };
+    let mut pack = Buffers(super::read(&format!("{folder}/{name}-{kind}.pack")), 0);
+    let [row, column, height, width, point, gains] = pack.numbers();
+    let calibration = pack.pieces(env);
+    let [first_line, lines] = pack.numbers();
+
+    let message = super::read(&format!("{folder}/receipt.txt"));
+    let at = message.windows(8).position(|text| text == b"S1A_IW_G").unwrap();
+    let product = std::str::from_utf8(&message[at..at + product::PRODUCT_LENGTH]).unwrap();
+    let signature = super::read(&format!("{folder}/receipt.sig"));
+    RadarEvidence {
+        product: String::from_str(env, product),
+        key: super::key(env, day),
+        origin: RadarOrigin::Signed(receipt(env, product, &message, &signature)),
+        band,
+        window: Window { row, column, height, width, point },
+        first_line,
+        lines,
+        image: pack.pieces(env),
+        calibration,
+        gains,
+    }
+}
+
+/// A list of buffers, each of them after its length: see `packBand` in `sdk/radar.js`.
+struct Buffers(std::vec::Vec<u8>, usize);
+
+impl Buffers {
+    fn next(&mut self) -> &[u8] {
+        let start = self.1 + 4;
+        let length = u32::from_le_bytes(self.0[self.1..start].try_into().unwrap());
+        self.1 = start + length as usize;
+        &self.0[start..self.1]
+    }
+
+    fn numbers<const N: usize>(&mut self) -> [u32; N] {
+        let bytes = self.next();
+        assert_eq!(bytes.len(), 4 * N);
+        core::array::from_fn(|i| u32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap()))
+    }
+
+    fn pieces(&mut self, env: &Env) -> Pieces {
+        let [chunks] = self.numbers();
+        let [spans, data, siblings] = [(); 3].map(|()| Bytes::from_slice(env, self.next()));
+        Pieces { chunks, spans, data, siblings }
+    }
+}
+
+fn receipt(env: &Env, product: &str, message: &[u8], signature: &[u8]) -> RadarReceipt {
+    let product = Product::parse(product.as_bytes()).unwrap();
+    let entries = product::Band::ALL.into_iter().flat_map(|band| {
+        [File::Measurement, File::Calibration]
+            .map(|file| find(message, &product, band, file).unwrap() as u32)
+    });
+    RadarReceipt {
+        message: Bytes::from_slice(env, message),
+        signature: Bytes::from_slice(env, signature),
+        entries: Vec::from_iter(env, entries),
+    }
+}
 
 const TILE: &[u8; 5] = b"20LKP";
 /// Columns and lines between two tie points.
@@ -88,17 +160,7 @@ impl Scene {
     }
 
     pub fn receipt(&self, env: &Env) -> RadarReceipt {
-        let product = Product::parse(self.product.as_bytes()).unwrap();
-        let message = self.message.as_bytes();
-        let entries = product::Band::ALL.into_iter().flat_map(|band| {
-            [File::Measurement, File::Calibration]
-                .map(|file| find(message, &product, band, file).unwrap() as u32)
-        });
-        RadarReceipt {
-            message: Bytes::from_slice(env, message),
-            signature: Bytes::from_slice(env, &self.signature),
-            entries: Vec::from_iter(env, entries),
-        }
+        receipt(env, &self.product, self.message.as_bytes(), &self.signature)
     }
 
     /// The lines that show a parcel, in some steps.

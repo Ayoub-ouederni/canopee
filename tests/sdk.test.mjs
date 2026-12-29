@@ -11,32 +11,52 @@ import {
   readTraces,
   search,
 } from "../sdk/copernicus.js";
-import { buildEvidence, fromHex, keyId, readBits, toHex } from "../sdk/evidence.js";
+import {
+  buildEvidence,
+  buildRadarEvidence,
+  fromHex,
+  keyId,
+  readBits,
+  toHex,
+  weigh,
+} from "../sdk/evidence.js";
 import { Refusal, retry } from "../sdk/network.js";
-import { fit, IMAGE, middle, pixelAt } from "../sdk/place.js";
+import { fit, IMAGE, LARGEST, middle, pixelAt, radarShift, split } from "../sdk/place.js";
 import { FILES, readReceipt } from "../sdk/prover.js";
-import { demo, image, images, json, parcel, prover, read } from "./data.mjs";
+import { FOREST } from "../sdk/rule.js";
+import { demo, image, images, imagesOf, json, parcel, prover, read, views } from "./data.mjs";
 
-const forest = (day, id) => {
-  const pixels = prover.look(image(day).packs, parcel(id));
-  return pixels.filter((pixel) => pixel.clear && pixel.forest).length;
-};
+/** Largest transaction of the network, in bytes. */
+const TRANSACTION = 132_096;
 
-test("the pixels tell the stories of the demo", () => {
-  assert.equal(forest("20210717", "lost"), 81);
-  assert.equal(forest("20260822", "lost"), 1);
-  assert.equal(forest("20260822", "standing"), 81);
-  assert.equal(forest("20250904", "cut") > 70, true);
-  assert.equal(forest("20260822", "cut") < 10, true);
-  // Haze hides the forest on 16 July 2026. The next picture shows all of it.
-  assert.equal(forest("20260716", "haze") < 0.7 * 81, true);
-  assert.equal(forest("20260731", "haze"), 81);
+const count = (day, id, view) => views(day, id).filter((found) => found === view).length;
+
+test("the photos tell the stories of the demo", () => {
+  assert.equal(count("20260822", "standing", "still"), 81);
+  assert.equal(count("20210717", "lost", "still"), 81);
+  assert.equal(count("20230722", "lost", "gone") > 55, true);
+  assert.equal(count("20250904", "cut", "still"), 78);
+  assert.equal(count("20260716", "cut", "gone"), 70);
+  // Haze hides the forest on 16 July 2026. The next photo shows all of it.
+  assert.equal(count("20260716", "haze", "gone"), 19);
+  assert.equal(count("20260731", "haze", "still"), 81);
+  // In the rainy season, clouds hide both parcels: only the radar can tell them apart.
+  assert.equal(count("20250812", "clearing", "gone"), 54);
+  assert.equal(count("20260117", "clearing", "hidden"), 81);
+  assert.equal(count("20260117", "rain", "hidden"), 81);
+  assert.equal(count("20260427", "rain", "still"), 81);
 });
 
-test("one picture is not enough to tell a crop from a forest", () => {
-  const seen = images.map(({ day }) => forest(day, "field"));
+test("three photos of different years tell a crop from a forest", () => {
+  const green = ({ day }) => {
+    const pixels = prover.look(image(day).packs, parcel("field"));
+    return pixels.filter(({ clear, index }) => clear && index >= FOREST).length;
+  };
+  const seen = imagesOf("field").map(green);
+  // On one day, the whole field is as green as a forest. On the others, it is not.
   assert.equal(Math.max(...seen), 81);
-  assert.equal(seen.filter((count) => count >= 0.9 * 81).length, 1);
+  assert.equal(seen.filter((pixels) => pixels >= 0.9 * 81).length, 1);
+  assert.equal(count("20260822", "field", "none"), 79);
 });
 
 test("every pack belongs to a file of the receipt that Copernicus signed", () => {
@@ -51,23 +71,20 @@ test("every pack belongs to a file of the receipt that Copernicus signed", () =>
 test("a pack cut from the original file is the pack of the repository", () => {
   const names = { classes: "SCL_20m", near: "B8A_60m", short: "B12_60m" };
   const { packs, message } = image("20260822");
+  const areas = demo.areas.filter(({ tile }) => tile === "20LKP");
   for (const name of FILES) {
     const original = read(`data/originals/20260822/${names[name]}.jp2`);
     assert.equal(prover.fileHash(name, original), readReceipt(message).hashes[name]);
-    assert.deepEqual(prover.cutFile(name, original, demo.areas), packs[name]);
+    assert.deepEqual(prover.cutFile(name, original, areas), packs[name]);
   }
 });
 
-test("evidence is small enough for one transaction", () => {
+test("a photo of a parcel is small enough for one transaction", () => {
   for (const { id } of demo.parcels) {
-    for (const { day } of images) {
+    for (const { day } of imagesOf(id)) {
       const evidence = buildEvidence(prover, image(day), parcel(id));
-      const { message } = evidence.origin.values[0];
-      const parts = FILES.map(
-        (name) => evidence[name].data.length + evidence[name].siblings.length,
-      );
-      const size = parts.reduce((sum, part) => sum + part, message.length);
-      assert.ok(size < 125_000, `${id} on ${day}: ${size} bytes`);
+      const size = weigh(evidence) + evidence.origin.values[0].message.length;
+      assert.ok(size < TRANSACTION - 7_000, `${id} on ${day}: ${size} bytes`);
     }
   }
 });
@@ -91,6 +108,32 @@ test("a parcel moves to the nearest place that the contract can read", () => {
   const across = { ...free, column: 1_276 };
   assert.throws(() => prover.check(across), /ParcelOnEdge/);
   assert.throws(() => buildEvidence(prover, image("20260822"), across), /ParcelOnEdge/);
+});
+
+test("a large piece of land becomes parcels that the contract can read", () => {
+  const land = { tile: "22MDB", column: 170, row: 500, width: 100, height: 30 };
+  const parcels = split(land);
+  const covered = new Set();
+  for (const { tile, column, row, width, height } of parcels) {
+    prover.check({ tile, column, row, width, height });
+    assert.equal(tile, land.tile);
+    assert.ok(width <= LARGEST && height <= LARGEST);
+    for (let y = row; y < row + height; y++) {
+      for (let x = column; x < column + width; x++) {
+        assert.ok(!covered.has(`${x} ${y}`), "two parcels share a pixel");
+        covered.add(`${x} ${y}`);
+      }
+    }
+  }
+  assert.equal(covered.size, 100 * 30);
+  assert.deepEqual(split(parcel("standing")), [parcel("standing")]);
+});
+
+test("hills move what the radar sees", async () => {
+  const flat = async () => ({ elevation: [200, 200, 200] });
+  const hills = async () => ({ elevation: [100, 250, 400] });
+  assert.equal(await radarShift(parcel("rain"), flat), 0);
+  assert.equal(await radarShift(parcel("rain"), hills), 541);
 });
 
 test("a certificate leads to the name of its key", async () => {

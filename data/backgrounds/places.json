@@ -11,6 +11,10 @@
     "latitude": -10.6959,
     "longitude": -65.22207
   },
+  "east": {
+    "latitude": -2.86172,
+    "longitude": -51.48984
+  },
   "standing": {
     "latitude": -10.61216,
     "longitude": -64.83663
@@ -26,5 +30,13 @@
   "haze": {
     "latitude": -10.58493,
     "longitude": -64.85565
+  },
+  "rain": {
+    "latitude": -2.85818,
+    "longitude": -51.50414
+  },
+  "clearing": {
+    "latitude": -2.86797,
+    "longitude": -51.475
   }
 }

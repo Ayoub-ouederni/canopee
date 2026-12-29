@@ -280,6 +280,7 @@ name = "canopee-agreement"
 version = "0.1.0"
 dependencies = [
  "canopee-core",
+ "canopee-radar",
  "canopee-reader",
  "canopee-reader-interface",
  "canopee-test-dollar",

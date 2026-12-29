@@ -18,9 +18,10 @@
  * account of this computer pays, or the `--identity` of stellar-cli.
  */
 import { Address } from "@stellar/stellar-sdk";
-import { daysBetween, isSameSeason } from "../sdk/copernicus.js";
+import { daysAfter, daysBetween, isSameSeason } from "../sdk/copernicus.js";
 import { pictureOf, toHex } from "../sdk/evidence.js";
 import { hasLeaves, isMidSeason, middle, radarShift, split } from "../sdk/place.js";
+import { countProofs } from "../sdk/plan.js";
 import { FOREST, usualOf } from "../sdk/rule.js";
 import { json, prover, search } from "./copernicus.mjs";
 import { bring, cutPhoto, openPhoto } from "./pictures.mjs";
@@ -45,6 +46,8 @@ const FRESH = 400;
 const TRIES = 4;
 /** Share of clouds over the whole photo, in percent, under which the land is often visible. */
 const CLEAR = 20;
+/** Photos with few clouds that should be enough to see the whole land at the end of the period. */
+const PROOFS = 4;
 /** Largest number of parcels of an agreement. */
 const PARCELS = 50;
 /** Above this distance, in metres, the radar looks at another piece of forest than the photos. */
@@ -95,6 +98,8 @@ const { agreement, test_dollar } = contracts;
 console.log(
   `Land of ${land.width} x ${land.height} pixels (${hectares([land])} hectares) in tile ${land.tile}, column ${land.column}, row ${land.row}`,
 );
+
+await warnOfClouds();
 
 console.log("\nLooking for clear photos of the forest, one per year:");
 const references = [];
@@ -167,6 +172,31 @@ console.log(`
 Watch it:          npm run watch -- --agreement ${id} --send
 Bring a photo:     npm run look -- --agreement ${id} --plot 0 --day <yyyymmdd> --send
 Move the money:    npm run settle -- --agreement ${id}`);
+
+/** Says if clouds usually hide this land at the end of the period, and when it should end instead. */
+async function warnOfClouds() {
+  const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+  const date = `${daysAfter(today, -365)}-${today}`;
+  const days = (await search(land, { date, clouds: CLEAR, limit: 300 })).map(({ day }) => day);
+  const ends = Array.from(
+    { length: 12 },
+    (_, month) => `2027${String(month + 1).padStart(2, 0)}28`,
+  );
+  const possible = ends.filter((end) => evergreen || hasLeaves(latitude, end));
+  const [count, ...counts] = countProofs(days, [to, ...possible]);
+  const best = Math.max(...counts);
+  if (count >= PROOFS || best <= count) return;
+  const month = new Date(2027, possible[counts.indexOf(best)].slice(4, 6) - 1).toLocaleString(
+    "en",
+    {
+      month: "long",
+    },
+  );
+  console.log(
+    `\nClouds may hide this forest at the end of the period: last year, ${count} photos of that season\n` +
+      `had few clouds. With a period that ends in ${month}, there would be ${best}.`,
+  );
+}
 
 /**
  * The first clear photo of the year, among the least cloudy, that shows a forest. If trees lose their

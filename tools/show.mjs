@@ -8,10 +8,19 @@ import { cutRadar, openRadar, search } from "./radar.mjs";
 /** Years of images that a comparison can need. */
 const YEARS = 6;
 
-/** Has the contract read a photo, then brings it to a parcel of an agreement. */
-export async function showPhoto(contracts, id, plot, picture) {
+/**
+ * Has the contract read a photo, then brings it to a parcel of an agreement.
+ *
+ * @param reporter who gets the bounty if this photo proves a loss: usually whoever pays for it
+ */
+export async function showPhoto(
+  contracts,
+  id,
+  plot,
+  picture,
+  reporter = contracts.agreement.keypair.publicKey(),
+) {
   await bring(picture, contracts, () => contracts);
-  const reporter = contracts.agreement.keypair.publicKey();
   const call = { id, plot, picture: pictureOf(picture), reporter };
   const { hash } = await contracts.agreement.send("submit", call);
   console.log(`\nBrought the photo of ${picture.day}\n  ${hash}\n`);

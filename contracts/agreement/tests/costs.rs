@@ -36,8 +36,8 @@ fn real_world() -> World {
     let [admin, payer] = core::array::from_fn(|_| Address::generate(&env));
     let photos = env.register(testkit::artifact("canopee_reader").as_slice(), (&admin, 0u64));
     let reader = ReaderClient::new(&env, &photos);
-    for year in [2023, 2024, 2025, 2026] {
-        let der = Bytes::from_slice(&env, &testkit::certificate(year * 10_000));
+    for day in testkit::KEY_DAYS {
+        let der = Bytes::from_slice(&env, &testkit::certificate(day));
         reader.add_certificate(&der, &None);
     }
     reader.propose_key(&key(&env, false).modulus, &20_301_231);

@@ -1,5 +1,6 @@
 //! Real receipts and certificates of the Copernicus Traceability Service, from 2023 to 2026.
 
+use canopee_core::radar::product::{self as radar, Band, Product};
 use canopee_core::receipt::{file_hash, find, product, File};
 use canopee_core::x509::{Certificate, AUTHORITIES, DOMAIN};
 use canopee_core::{rsa, Error};
@@ -139,7 +140,7 @@ fn receipts_are_signed_by_exactly_one_key() {
 
         let at = File::ALL.map(|file| find(&message, file).unwrap());
         let image = product(&message, at[0]).unwrap();
-        assert_eq!(&image.tile(), b"20LKP");
+        assert!([b"20LKP", b"22MDB"].contains(&&image.tile()));
         assert_eq!(image.acquired_on().to_string(), folder.file_name().unwrap().to_str().unwrap());
         assert!(image.acquired_on() <= key.valid_until);
         let hashes: Vec<_> = File::ALL
@@ -172,6 +173,40 @@ fn receipts_are_signed_by_exactly_one_key() {
         assert!(rsa::verify(&key.modulus, &key.r_squared, &signature[1..], &digest).is_err());
     }
     assert!(sizes.contains(&2048) && sizes.contains(&4096));
+}
+
+#[test]
+fn radar_receipts_name_four_files() {
+    let keys = keys();
+    let folders: Vec<_> = data("radar").into_iter().filter(|path| path.is_dir()).collect();
+    assert_eq!(folders.len(), 9);
+    for folder in folders {
+        let message = fs::read(folder.join("receipt.txt")).unwrap();
+        let signature = fs::read(folder.join("receipt.sig")).unwrap();
+        let digest = sha256(&message);
+        let is_valid =
+            |key: &&Key| rsa::verify(&key.modulus, &key.r_squared, &signature, &digest).is_ok();
+        assert_eq!(keys.iter().filter(is_valid).count(), 1);
+
+        let start = message.windows(7).position(|text| text == b"S1A_IW_").unwrap();
+        let image = Product::parse(&message[start..start + radar::PRODUCT_LENGTH]).unwrap();
+        assert_eq!(image.acquired_on().to_string(), folder.file_name().unwrap().to_str().unwrap());
+        let mut hashes = vec![];
+        for band in Band::ALL {
+            for file in [radar::File::Measurement, radar::File::Calibration] {
+                let at = radar::find(&message, &image, band, file).unwrap();
+                hashes.push(radar::file_hash(&message, at, &image, band, file).unwrap());
+                // Any other position is refused, and so is the entry of another file.
+                for other in (0..message.len() + 100).filter(|other| *other != at) {
+                    let result = radar::file_hash(&message, other, &image, band, file);
+                    assert_eq!(result, Err(Error::WrongFile));
+                }
+            }
+        }
+        hashes.sort();
+        hashes.dedup();
+        assert_eq!(hashes.len(), 4);
+    }
 }
 
 #[test]

@@ -34,8 +34,8 @@ impl World {
     /// Adds the four certificates of Copernicus.
     fn with_keys() -> Self {
         let world = world();
-        for day in [2023, 2024, 2025, 2026] {
-            world.add_certificate(day * 10_000).unwrap();
+        for day in testkit::KEY_DAYS {
+            world.add_certificate(day).unwrap();
         }
         world
     }

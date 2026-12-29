@@ -2,7 +2,7 @@
 # Checks the evidence of the demo with standard tools only: no code of this project is used.
 #
 #   1. The certificates of Copernicus come from the public web authorities pinned in the contract.
-#   2. Copernicus signed the receipts of the demo, letter for letter.
+#   2. Copernicus signed the receipts of the demo, photos and radar, letter for letter.
 #   3. The receipt of 22 August 2026 contains the BLAKE3 hashes of the three original files.
 #
 # Needs openssl, and b3sum (https://github.com/BLAKE3-team/BLAKE3) or uv for the last part.
@@ -58,10 +58,11 @@ for der in data/certificates/*-20*.der; do
 done
 
 echo "Receipts"
-for folder in data/images/*/; do
+for folder in data/images/*/ data/radar/*/; do
   day=$(basename "$folder")
-  name=$(grep -A3 "\"day\": \"$day\"" data/images/index.json | sed -n 's/.*"certificate": "\(.*\)\.der".*/\1/p')
-  check "receipt of $day, $name" \
+  kind=$(basename "$(dirname "$folder")")
+  name=$(grep -A3 "\"day\": \"$day\"" "data/$kind/index.json" | sed -n 's/.*"certificate": "\(.*\)\.der".*/\1/p')
+  check "receipt of $kind/$day, $name" \
     openssl dgst -sha256 -verify "$work/$name.pub" -signature "$folder/receipt.sig" "$folder/receipt.txt"
 done
 sed 's/B8A/B8B/' data/images/20260822/receipt.txt > "$work/modified.txt"

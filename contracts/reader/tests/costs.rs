@@ -18,10 +18,10 @@ fn a_check_fits_in_one_transaction() {
     let id = env.register(testkit::artifact("canopee_reader").as_slice(), (&admin, 0u64));
     let reader = ReaderClient::new(&env, &id);
     let cost = || env.cost_estimate().resources().instructions;
-    for year in [2023, 2024, 2025, 2026] {
-        let der = Bytes::from_slice(&env, &testkit::certificate(year * 10_000));
+    for day in testkit::KEY_DAYS {
+        let der = Bytes::from_slice(&env, &testkit::certificate(day));
         reader.add_certificate(&der, &None);
-        println!("certificate of {year}: {} M", cost() / 1_000_000);
+        println!("certificate of {day}: {} M", cost() / 1_000_000);
         assert!(cost() < LIMIT);
     }
     let read = |name| Bytes::from_slice(&env, &testkit::read(&format!("certificates/{name}.der")));

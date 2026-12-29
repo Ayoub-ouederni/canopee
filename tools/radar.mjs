@@ -26,6 +26,17 @@ export function search(parcel, from, to) {
   return searchRadar(parcel, json, from, to);
 }
 
+/** The outline of a band, if someone already made it: in `data/outlines/`, or on this computer. */
+function outlineFile(product, band) {
+  const [shared, own] = [`data/outlines/${product}-${band}`, `cache/${product}/${band}/outline`];
+  return [shared, own].map((file) => path.join(root, file)).find(fs.existsSync);
+}
+
+/** Whether `openRadar` can open an image without downloading all of it. */
+export function isOutlined(product) {
+  return BANDS.every((band) => outlineFile(product, band));
+}
+
 /**
  * Opens a radar image, checks it against its receipt, and keeps what any proof needs in `cache/`.
  *
@@ -55,7 +66,9 @@ export async function openRadar(product, report = () => {}) {
     const calibration = await keep("calibration.xml", async () =>
       bytes(await address(band, "calibration")),
     );
+    const shared = outlineFile(product, band);
     const outline = await keep("outline", async () => {
+      if (shared) return fs.readFileSync(shared);
       const { chunks, hashes } = await (
         await file()
       ).outline(prover, (share) => report(band, share));

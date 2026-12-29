@@ -1,6 +1,6 @@
 //! Real evidence from `data/`, for the tests of the contracts.
 //!
-//! The tests use signed images and nothing else. The five parcels are in the demo of the web page.
+//! The parcels are those of the demo of the web page. Only [`radar::Scene`] makes images of its own.
 
 pub mod radar;
 
@@ -23,11 +23,19 @@ pub const HAZE: (u32, u32) = (1612, 1174);
 /// Farmland. One clear image out of ten looks like forest.
 pub const FIELD: (u32, u32) = (945, 1383);
 
-/// The images of the demo. The last one is cloudy.
+/// Forest of the east of Pará, that clouds hide from December to April.
+pub const RAIN: (u32, u32) = (729, 261);
+/// Forest cleared in 2025, 3 km from this one.
+pub const CLEARING: (u32, u32) = (783, 279);
+
+/// The photos of the demo that show the first five parcels. The last one is cloudy.
 pub const DAYS: [u32; 11] = [
     20190807, 20201010, 20210717, 20230722, 20240716, 20250904, 20260716, 20260731, 20260822,
     20260904, 20261004,
 ];
+
+/// Days of images signed by each of the four keys.
+pub const KEY_DAYS: [u32; 4] = [20230722, 20240716, 20250904, 20260822];
 
 /// An environment without limits: `tests/costs.rs` checks the limits on the compiled contracts.
 pub fn env() -> Env {
@@ -54,15 +62,16 @@ pub fn read(path: &str) -> std::vec::Vec<u8> {
 
 /// A square of 81 pixels: 29 hectares.
 pub fn parcel(env: &Env, (column, row): (u32, u32)) -> Parcel {
-    Parcel { tile: Symbol::new(env, "20LKP"), column, row, width: 9, height: 9 }
+    let tile = if [RAIN, CLEARING].contains(&(column, row)) { "22MDB" } else { "20LKP" };
+    Parcel { tile: Symbol::new(env, tile), column, row, width: 9, height: 9 }
 }
 
 /// Certificate of the key that signed the image of a day.
 pub fn certificate(day: u32) -> std::vec::Vec<u8> {
-    let start = match day / 10_000 {
-        ..=2023 => "2023-05-16",
-        2024 => "2024-07-09",
-        2025 => "2024-12-30",
+    let start = match day {
+        ..20240515 => "2023-05-16",
+        20240515..20250101 => "2024-07-09",
+        20250101..20251219 => "2024-12-30",
         _ => "2025-12-19",
     };
     read(&format!("certificates/copernicus-{start}.der"))

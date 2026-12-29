@@ -30,7 +30,7 @@ output.mkdir(exist_ok=True)
 
 
 def true_colour(product):
-    zone, band, square = demo["tile"][:2], demo["tile"][2], demo["tile"][3:]
+    zone, band, square = product[39:41], product[41], product[42:44]
     prefix = f"L2/tiles/{zone}/{band}/{square}/{product}.SAFE/GRANULE/"
     query = urllib.parse.urlencode({"prefix": prefix, "maxResults": 500, "fields": "items(name)"})
     with urllib.request.urlopen(f"{LIST}?{query}") as answer:
@@ -38,25 +38,31 @@ def true_colour(product):
     return "/vsicurl/" + BUCKET + next(name for name in names if name.endswith("_TCI_10m.jp2"))
 
 
+def areas_of(tile):
+    return [area for area in demo["areas"] if area["tile"] == tile]
+
+
 def cut(product):
     day = product[11:19]
     with rasterio.open(true_colour(product)) as image:
-        for area in demo["areas"]:
+        for area in areas_of(product[39:44]):
             x, y, width, height = (area[key] * FINE for key in ("column", "row", "width", "height"))
             pixels = image.read(window=Window(x, y, width, height)).transpose(1, 2, 0)
             target = output / f"{area['name']}-{day}.jpg"
             Image.fromarray(pixels).save(target, quality=88, optimize=True)
         print(day, "done", flush=True)
-        return image.transform, image.crs
+        return product[39:44], (image.transform, image.crs)
 
 
 with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", CPL_VSIL_CURL_CHUNK_SIZE=1_048_576):
     with ThreadPoolExecutor(3) as pool:
-        transform, crs = list(pool.map(cut, demo["images"]))[0]
+        grids = dict(pool.map(cut, demo["images"]))
 
-to_degrees = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+tiles = {area["name"]: area["tile"] for area in demo["areas"]}
 places = {}
-for place in [{**area, "id": area["name"]} for area in demo["areas"]] + demo["parcels"]:
+for place in [{**area, "id": area["name"], "area": area["name"]} for area in demo["areas"]] + demo["parcels"]:
+    transform, crs = grids[tiles[place["area"]]]
+    to_degrees = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
     column = (place["column"] + place["width"] / 2) * FINE
     row = (place["row"] + place["height"] / 2) * FINE
     longitude, latitude = to_degrees.transform(*(transform * (column, row)))

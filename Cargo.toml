@@ -12,6 +12,7 @@ repository = "https://github.com/Ayoub-ouederni/canopee"
 canopee-core = { path = "crates/core" }
 canopee-prover = { path = "crates/prover" }
 canopee-reader-interface = { path = "crates/reader-interface" }
+canopee-radar = { path = "contracts/radar" }
 canopee-reader = { path = "contracts/reader" }
 canopee-test-dollar = { path = "contracts/test-dollar" }
 canopee-testkit = { path = "crates/testkit" }
