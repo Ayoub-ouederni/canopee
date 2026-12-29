@@ -1,7 +1,7 @@
 //! Makes proofs for random parcels of complete images, cutting one pack from another.
 //!
-//! Like the OpenJPEG test of `canopee-core`, this needs images that are too large for the
-//! repository: `CANOPEE_IMAGES=<folder> cargo test -p canopee-prover --test images`
+//! It uses the original files of the repository, or those of another folder:
+//! `CANOPEE_IMAGES=<folder> cargo test -p canopee-prover --test images`
 
 use canopee_core::jp2::{decode, format::Kind, Positions};
 use canopee_core::parcel::{Parcel, IMAGE_SIDE, MAX_SIDE};
@@ -78,7 +78,8 @@ fn without(area: &Pack, pack: &Pack, missing: usize) -> Pack {
 
 #[test]
 fn proves_random_parcels() {
-    let Ok(folder) = env::var("CANOPEE_IMAGES") else { return };
+    let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/originals/20260822");
+    let folder = env::var("CANOPEE_IMAGES").unwrap_or(data.into());
     let mut images: Vec<PathBuf> = fs::read_dir(folder)
         .unwrap()
         .map(|entry| entry.unwrap().path())

@@ -96,7 +96,7 @@ fn another_issuer_is_refused() {
 fn receipts_are_signed_by_exactly_one_key() {
     let keys = keys();
     let mut sizes = vec![];
-    for folder in data("images") {
+    for folder in data("images").into_iter().filter(|path| path.is_dir()) {
         let message = fs::read(folder.join("receipt.txt")).unwrap();
         let signature = fs::read(folder.join("receipt.sig")).unwrap();
         let digest = sha256(&message);

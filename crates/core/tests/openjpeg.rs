@@ -1,7 +1,5 @@
-//! Compares the decoder with OpenJPEG on complete images.
-//!
-//! The images are too large for the repository. To run this test, download some with
-//! `npm run fetch`, then see `tools/python/openjpeg_digests.py`:
+//! Compares the decoder with OpenJPEG on a complete image: the three original files of 22 August
+//! 2026. To compare other images, make a file of digests with `tools/python/openjpeg_digests.py`:
 //!
 //! ```sh
 //! CANOPEE_IMAGES=<folder> CANOPEE_DIGESTS=<file> cargo test -p canopee-core --test openjpeg
@@ -94,11 +92,9 @@ fn check_image(path: &Path, digests: &[String]) -> (usize, usize) {
 
 #[test]
 fn decodes_like_openjpeg() {
-    let (Ok(folder), Ok(digests)) = (env::var("CANOPEE_IMAGES"), env::var("CANOPEE_DIGESTS"))
-    else {
-        println!("skipped: CANOPEE_IMAGES and CANOPEE_DIGESTS are not set");
-        return;
-    };
+    let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/originals");
+    let folder = env::var("CANOPEE_IMAGES").unwrap_or(format!("{data}/20260822"));
+    let digests = env::var("CANOPEE_DIGESTS").unwrap_or(format!("{data}/openjpeg.txt"));
     let mut expected: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for line in fs::read_to_string(digests).unwrap().lines() {
         let mut words = line.split(' ');
