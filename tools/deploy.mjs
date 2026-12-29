@@ -41,25 +41,39 @@ for (const file of new Set(images.map((image) => image.certificate))) {
   report(file, hash, fee);
 }
 
-// Anyone can record a reference picture: one account per parcel does it faster.
-const records = demo.parcels.map(async (place) => {
-  const helper = Keypair.random();
-  await fund(helper);
-  const { agreement } = openContracts(deployment, options, helper);
-  const done = [];
-  for (const day of place.references) {
-    const parcel = parcelOf(place);
-    const { hash, fee } = await agreement.send("record", { parcel, evidence: evidenceOf(day, parcel) });
-    done.push({ parcel: place.id, day, transaction: hash });
-    report(`reference ${place.id} ${day}`, hash, fee);
-  }
-  return done;
+// The reader checks each receipt once. Then three pictures fit in one transaction. Anyone can send
+// these transactions, so several accounts do it at the same time.
+deployment.images = await inParallel(images, async ({ day, product }, { reader }) => {
+  const parcel = parcelOf(demo.parcels[0]);
+  const sent = await reader.send("observe", { parcel, evidence: evidenceOf(day, parcel) });
+  report(`receipt of ${day}`, sent.hash, sent.fee);
+  return { day, product, transaction: sent.hash };
 });
-deployment.references = (await Promise.all(records)).flat();
+deployment.references = await inParallel(demo.parcels, async (place, { agreement }) => {
+  const parcel = parcelOf(place);
+  const evidence = place.references.map((day) => evidenceOf(day, parcel, true));
+  const { hash, fee } = await agreement.send("record", { parcel, evidence });
+  report(`references of ${place.id}`, hash, fee);
+  return { parcel: place.id, days: place.references, transaction: hash };
+});
 
 deployment.deployed_at = new Date().toISOString();
 writeJson("deployments/testnet.json", deployment);
 console.log("Written to deployments/testnet.json");
+
+/** Does a job for each item, three at a time, each time with a new account. */
+async function inParallel(items, job) {
+  const results = [];
+  const queue = [...items.entries()];
+  const worker = async () => {
+    const helper = Keypair.random();
+    await fund(helper);
+    const contracts = openContracts(deployment, options, helper);
+    for (let next; (next = queue.shift()); ) results[next[0]] = await job(next[1], contracts);
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  return results;
+}
 
 async function deploy(name, args) {
   const upload = Operation.uploadContractWasm({ wasm: wasm[name] });

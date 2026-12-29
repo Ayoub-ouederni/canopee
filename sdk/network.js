@@ -1,5 +1,5 @@
 /** Calls the contracts on the Stellar network, in a browser or in Node. */
-import { contract, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
+import { contract, Operation, rpc, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 
 const { SUCCESS } = rpc.Api.GetTransactionStatus;
 
@@ -63,7 +63,7 @@ export class Contract {
   async send(method, args = {}) {
     const { result, call } = await this.simulate(method, args);
     const sent = await this.#send(call.built);
-    if (sent.status !== SUCCESS) throw this.#explain(await this.#failure(sent), sent.txHash);
+    if (sent.status !== SUCCESS) throw this.#explain(this.#failure(sent), sent.txHash);
     // The state may have changed since the simulation: the answer of the network is the good one.
     const value = sent.returnValue && this.spec.funcResToNative(method, sent.returnValue);
     const final = value === undefined ? result : value;
@@ -75,21 +75,28 @@ export class Contract {
   }
 
   /**
-   * Sends a call that the contract must refuse, so that the refusal is public. The resources come
-   * from `good`, a similar call that works. Returns the refusal.
+   * Sends a call that the contract must refuse, so that the refusal is public. The network cannot
+   * plan a call that fails, so its resources come from `good`, a similar call that works, and from
+   * `others`, any calls that together read the same storage as `bad`. Returns the refusal.
    */
-  async sendRefused(method, good, bad) {
+  async sendRefused(method, good, bad, others = []) {
     const { call } = await this.simulate(method, good);
+    const args = this.spec.funcArgsToScVals(method, bad);
+    // The account that sends the transaction also approves the bad arguments.
+    const auth = (call.built.operations[0].auth ?? []).map((entry) => approve(entry, args));
     const operation = Operation.invokeContractFunction({
       contract: this.address,
       function: method,
-      args: this.spec.funcArgsToScVals(method, bad),
+      args,
+      auth,
     });
-    const { networkPassphrase } = this.options;
-    const copy = TransactionBuilder.cloneFrom(call.built, { networkPassphrase });
+    const copy = TransactionBuilder.cloneFrom(call.built, {
+      networkPassphrase: this.options.networkPassphrase,
+      sorobanData: [call, ...others].map((c) => c.simulationData.transactionData).reduce(combine),
+    });
     const sent = await this.#send(copy.clearOperations().addOperation(operation).build());
     if (sent.status === SUCCESS) throw new Error(`${sent.txHash} was accepted`);
-    return this.#explain(await this.#failure(sent), sent.txHash);
+    return this.#explain(this.#failure(sent), sent.txHash);
   }
 
   async #send(transaction) {
@@ -108,13 +115,13 @@ export class Contract {
   }
 
   /** The diagnostic of a failed transaction, as text that contains the error code. */
-  async #failure(sent) {
+  #failure(sent) {
     const events = sent.diagnosticEventsXdr ?? [];
     const text = JSON.stringify(events, (_, value) => {
       if (typeof value === "bigint") return String(value);
       return value instanceof Uint8Array ? undefined : value;
     });
-    const code = /"type":"scvError","error":\{"type":"sceContract","contractCode":(\d+)/.exec(text);
+    const code = /"error":\{"contract":(\d+)\}/.exec(text);
     return code ? `Error(Contract, #${code[1]})` : `Transaction ${sent.txHash} failed`;
   }
 
@@ -124,4 +131,34 @@ export class Contract {
     const name = this.errors.get(Number(code));
     return name ? new Refusal(name, hash) : new Error(text.split("\n")[0]);
   }
+}
+
+/** Enough resources and storage for two calls. */
+function combine(a, b) {
+  const [first, second] = [new SorobanDataBuilder(a), new SorobanDataBuilder(b)];
+  const name = (key) => key.toXDR("base64");
+  const merge = (...keys) => [...new Map(keys.flat().map((key) => [name(key), key])).values()];
+  const written = merge(first.getReadWrite(), second.getReadWrite());
+  const names = new Set(written.map(name));
+  const read = merge(first.getReadOnly(), second.getReadOnly());
+  const sum = (field) => Number(a.resources[field]) + Number(b.resources[field]);
+  return first
+    .setFootprint(read.filter((key) => !names.has(name(key))), written)
+    .setResources(sum("instructions"), sum("diskReadBytes"), sum("writeBytes"))
+    .setResourceFee((BigInt(a.resourceFee) + BigInt(b.resourceFee)).toString())
+    .build();
+}
+
+/** The same approval, for other arguments. */
+function approve({ credentials, rootInvocation }, args) {
+  const { contractAddress, functionName } = rootInvocation.function.value;
+  const { subInvocations } = rootInvocation;
+  const call = new xdr.InvokeContractArgs({ contractAddress, functionName, args });
+  return new xdr.SorobanAuthorizationEntry({
+    credentials,
+    rootInvocation: new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(call),
+      subInvocations,
+    }),
+  });
 }
