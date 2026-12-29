@@ -1,7 +1,7 @@
 {
   "name": "canopee",
   "version": "0.1.0",
-  "description": "A Stellar contract that reads signed satellite images and pays while a forest stands",
+  "description": "A Stellar contract that reads signed satellite images and pays if a forest still stands",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
@@ -17,6 +17,7 @@
     "look": "node tools/look.mjs",
     "agree": "node tools/agree.mjs",
     "settle": "node tools/settle.mjs",
+    "watch": "node tools/watch.mjs",
     "study": "node tools/study.mjs",
     "build": "tsc -p web && vite build web",
     "build:contracts": "scripts/build.sh",

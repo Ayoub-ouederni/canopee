@@ -5,9 +5,9 @@ import path from "node:path";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
 import { buildEvidence, toHex } from "../sdk/evidence.js";
 import { askFriendbot, Contract, findServer } from "../sdk/network.js";
-import { fit, locate } from "../sdk/place.js";
+import { fit } from "../sdk/place.js";
 import { FILES } from "../sdk/prover.js";
-import { prover, root } from "./copernicus.mjs";
+import { locate, prover, root } from "./copernicus.mjs";
 
 export const RPC_URLS = [
   "https://soroban-testnet.stellar.org",
@@ -56,13 +56,18 @@ export function stop(message) {
   process.exit(1);
 }
 
+// A refusal of the contract is an answer, not an accident: say its name, without a stack trace.
+process.on("uncaughtException", (error) => {
+  stop(error.reason ? `The contract refused: ${error.reason}` : error.message);
+});
+
 /** The parcel given on the command line, by coordinates or by position in a tile. */
-export function chosenParcel() {
+export async function chosenParcel() {
   const number = (name) => Number(option(name));
   const side = option("side") ? number("side") : 9;
   const middle = option("tile")
     ? { tile: option("tile"), column: number("column"), row: number("row") }
-    : option("latitude") && locate(number("latitude"), number("longitude"));
+    : option("latitude") && (await locate(number("latitude"), number("longitude")));
   if (!middle || [side, middle.column, middle.row].some(Number.isNaN)) return undefined;
   if (option("tile")) return { ...middle, width: side, height: side };
   const start = (at) => at - Math.floor(side / 2);
@@ -70,11 +75,16 @@ export function chosenParcel() {
   return fit({ ...around, width: side, height: side });
 }
 
-/** Prints where an agreement is. */
-export async function describe({ agreement }, id) {
+/** An agreement as the network knows it. */
+export async function agreementOf({ agreement }, id) {
   const { result } = await agreement.simulate("agreement", { id });
-  if (!result) stop("There is no such agreement");
-  const { terms, status, verdicts } = result;
+  return result ?? stop("There is no such agreement");
+}
+
+/** Prints where an agreement is. */
+export async function describe(contracts, id) {
+  const { agreement } = contracts;
+  const { terms, status, verdicts } = await agreementOf(contracts, id);
   const money = (units) => (Number(units) / Number(UNIT)).toLocaleString("en");
   const { tile, column, row, width, height } = terms.parcel;
   console.log(`Agreement ${toHex(id)}

@@ -1,10 +1,19 @@
 /** The tools that prepare the evidence. No network needed. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dayOf, issuerUrl, NoReceipt, PRODUCT, readTraces, search } from "../sdk/copernicus.js";
+import {
+  dayOf,
+  isSameSeason,
+  issuerUrl,
+  locate,
+  NoReceipt,
+  PRODUCT,
+  readTraces,
+  search,
+} from "../sdk/copernicus.js";
 import { buildEvidence, fromHex, keyId, readBits, toHex } from "../sdk/evidence.js";
 import { Refusal, retry } from "../sdk/network.js";
-import { fit, locate, middle } from "../sdk/place.js";
+import { fit, IMAGE, middle, pixelAt } from "../sdk/place.js";
 import { FILES, readReceipt } from "../sdk/prover.js";
 import { demo, image, images, json, parcel, prover, read } from "./data.mjs";
 
@@ -107,15 +116,28 @@ test("names of images", () => {
   assert.doesNotMatch(`${images[0].product}/../x`, PRODUCT);
 });
 
-test("coordinates lead to the right tile", () => {
+test("coordinates lead to a pixel of a tile", () => {
+  // Real tiles, also at the edges of the zones and bands of the grid, where names are irregular.
   const places = [
     [48.8584, 2.2945, "31UDQ"],
+    [48.69, 6.18, "31UGP"],
+    [47.9, 8.2, "32UMU"],
+    [60.39, 5.32, "32VKN"],
     [40.6892, -74.0445, "18TWL"],
     [-33.8568, 151.2153, "56HLH"],
     [-1.2921, 36.8219, "37MBU"],
+    [-3.1, -59.8, "20MRB"],
+    [0.5, 24.3, "34NHF"],
+    [-16.85, 179.99, "01KAB"],
   ];
   for (const [latitude, longitude, tile] of places) {
-    assert.equal(locate(latitude, longitude).tile, tile);
+    const pixel = pixelAt(tile, latitude, longitude);
+    const isInside = (at) => at >= 0 && at < IMAGE;
+    assert.ok(isInside(pixel.column) && isInside(pixel.row), `${tile} ${JSON.stringify(pixel)}`);
+    const back = middle({ ...pixel, width: 1, height: 1 });
+    assert.ok(Math.abs(back.latitude - latitude) < 5e-4, tile);
+    const apart = Math.abs(back.longitude - longitude) * Math.cos((latitude * Math.PI) / 180);
+    assert.ok(apart < 5e-4, tile);
   }
   const { latitude, longitude } = json("data/backgrounds/places.json").standing;
   const back = middle(parcel("standing"));
@@ -123,15 +145,27 @@ test("coordinates lead to the right tile", () => {
   assert.ok(Math.abs(back.longitude - longitude) < 1e-4);
 });
 
-test("a pixel and its coordinates lead to each other", () => {
-  for (let latitude = -79.5; latitude < 80; latitude += 7.3) {
-    for (let longitude = -179.5; longitude < 180; longitude += 11.7) {
-      const pixel = { ...locate(latitude, longitude), width: 1, height: 1 };
-      const place = middle(pixel);
-      assert.deepEqual({ ...locate(place.latitude, place.longitude), width: 1, height: 1 }, pixel);
-      assert.ok(Math.abs(place.latitude - latitude) < 5e-4, `${latitude}, ${longitude}`);
-    }
-  }
+test("the catalogue tells which tile shows a place", async () => {
+  const answer = (...tiles) => ({
+    features: tiles.map((tile) => ({ id: images[0].product.replace("20LKP", tile) })),
+  });
+  // Two tiles show Nancy. In the first one it is closer to the edge.
+  const found = await locate(48.69, 6.18, async () => answer("31UGP", "31UGQ", "31UGP"));
+  assert.deepEqual(found, pixelAt("31UGQ", 48.69, 6.18));
+  await assert.rejects(
+    locate(-55, 0, async () => answer()),
+    /do not look at this place/,
+  );
+  await assert.rejects(locate(999, 0), RangeError);
+});
+
+test("a loss only counts in the season of a reference", () => {
+  assert.equal(isSameSeason("20270831", "20250801"), true);
+  assert.equal(isSameSeason("20270901", "20250801"), false);
+  assert.equal(isSameSeason("20270114", "20201215"), true);
+  assert.equal(isSameSeason("20270115", "20201215"), false);
+  assert.equal(isSameSeason("20270330", "20240229"), true);
+  assert.equal(isSameSeason("20270331", "20240229"), false);
 });
 
 test("bits and hexadecimal", () => {

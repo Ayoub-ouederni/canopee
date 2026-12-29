@@ -15,6 +15,7 @@ import { fromHex, readBits } from "../sdk/evidence.js";
 import { search } from "./copernicus.mjs";
 import { look, openPicture, prepare } from "./pictures.mjs";
 import {
+  agreementOf,
   chosenParcel,
   describe,
   network,
@@ -43,7 +44,7 @@ if (id && !day) {
   await describe(contracts, id);
   process.exit();
 }
-const parcel = id ? (await agreementOf(id)).terms.parcel : chosenParcel();
+const parcel = id ? (await agreementOf(contracts, id)).terms.parcel : await chosenParcel();
 if (!day || !parcel) stop(USAGE);
 
 const found = await search(parcel, { date: day });
@@ -98,9 +99,4 @@ if (id && process.argv.includes("--send")) {
   const verdict = sent.result.is_standing ? "The forest stands" : "The forest is lost";
   console.log(`\nBrought to the agreement. ${verdict}.\n  ${sent.hash}\n`);
   await describe(contracts, id);
-}
-
-async function agreementOf(id) {
-  const { result } = await contracts.agreement.simulate("agreement", { id });
-  return result ?? stop("There is no such agreement");
 }

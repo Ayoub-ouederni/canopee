@@ -7,6 +7,8 @@ clear 20 m pixels that make a 60 m pixel clear: the contract asks for all nine.
 
 There is no ground truth. A loss is called false when a clear picture taken in the next 30 days
 shows the forest, because no forest grows back in a month. This finds some false alarms, not all.
+
+As in the contract, a loss only counts at most 30 days from the date of a reference, in any year.
 """
 import argparse
 import itertools
@@ -20,6 +22,7 @@ SIDE = 9  # pixels of 60 m
 IMAGE = 1830
 COUNT = IMAGE // SIDE
 ANSWER_DAYS = 30
+SEASON_DAYS = 30
 
 
 def read(folder, parts):
@@ -51,6 +54,11 @@ def days_between(first, second):
     return number(second) - number(first)
 
 
+def in_season(day, references):
+    """Whether the trees must have their leaves: a reference shows them at this time of a year."""
+    return any(abs(days_between(day, day[:4] + known[4:])) <= SEASON_DAYS for known in references)
+
+
 def main(folders, parts):
     maps = {folder.name[11:19]: read(folder, parts) for folder in folders}
     days = sorted(maps)
@@ -66,11 +74,17 @@ def main(folders, parts):
     print("picture     decided   lost   of which false")
     for loss in period:
         lost = verdicts[loss] == -1
+        decided = verdicts[loss] != 0
         later = [verdicts[d] == 1 for d in period if answers(loss, d)]
         false = lost & np.logical_or.reduce([np.zeros_like(lost), *later])
-        alerts |= lost
-        hit |= false
-        print(f"{loss}  {(verdicts[loss] != 0).sum():8} {lost.sum():6} {false.sum():8}")
+        note = ""
+        if in_season(loss, references):
+            alerts |= lost
+            hit |= false
+        else:
+            verdicts[loss] = np.maximum(verdicts[loss], 0)
+            note = "  out of season: these losses do not count"
+        print(f"{loss}  {decided.sum():8} {lost.sum():6} {false.sum():8}{note}")
     print(
         f"\nIf one picture made a loss final, {alerts.sum()} parcels could lose their money "
         f"and {hit.sum()} of them wrongly."

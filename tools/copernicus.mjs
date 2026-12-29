@@ -12,6 +12,11 @@ export function search(parcel, options) {
   return copernicus.search(parcel, json, options);
 }
 
+/** The pixel at some coordinates: see `locate` in `sdk/copernicus.js`. */
+export function locate(latitude, longitude) {
+  return copernicus.locate(latitude, longitude, json);
+}
+
 /** The receipt that Copernicus signed when it made an image. */
 export async function fetchReceipt(product) {
   const file = path.join(root, "cache", product, "trace.json");

@@ -10,8 +10,9 @@
  * play money of the demo. The account of this computer pays, or the `--identity` of stellar-cli.
  */
 import { Address } from "@stellar/stellar-sdk";
+import { isSameSeason } from "../sdk/copernicus.js";
 import { fromHex, toHex } from "../sdk/evidence.js";
-import { hasLeaves, middle } from "../sdk/place.js";
+import { isMidSeason, middle } from "../sdk/place.js";
 import { search } from "./copernicus.mjs";
 import { look, openPicture, prepare } from "./pictures.mjs";
 import {
@@ -31,9 +32,11 @@ const REFERENCES = 3;
 const FIRST_YEAR = 2017;
 /** Complete images to try in a year before giving up on it. Each one weighs about 10 MB. */
 const TRIES = 4;
+/** Share of clouds over the whole image, in percent, under which the land is often visible. */
+const CLEAR = 20;
 const DAY = 86_400n;
 
-const parcel = chosenParcel();
+const parcel = await chosenParcel();
 const village = option("village");
 const [from, to] = [option("from"), option("to")];
 const number = (name, usual) => Number(option(name) ?? usual);
@@ -71,6 +74,17 @@ if (references.length < REFERENCES) {
   stop("\nThe contract needs three years with a clear picture of a forest. Try another place.");
 }
 
+const dates = references.map(({ day }) =>
+  new Date(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }),
+);
+console.log(
+  `\nTrees may be bare at other times of the year, so a loss only counts\nat most 30 days before or after ${dates.join(", ")}, in any year.`,
+);
+
 console.log("\nThe contract reads them:");
 for (const picture of references) {
   const evidence = await prepare(picture, contracts, () => contracts);
@@ -104,12 +118,18 @@ console.log(`
 Bring a picture:   npm run look -- --agreement ${id} --day <yyyymmdd> --send
 Move the money:    npm run settle -- --agreement ${id}`);
 
-/** The first clear picture of the year, among the least cloudy, on which the parcel is a forest. */
+/**
+ * The first clear picture of the year, among the least cloudy, on which the parcel is a forest. Each
+ * reference opens a season during which a loss counts, so a new season comes first.
+ */
 async function bestPicture(year) {
   const images = await search(parcel, { date: String(year), clearest: true });
   const { latitude } = middle(parcel);
-  const good = images.filter(({ day }) => day < from && hasLeaves(latitude, day));
-  for (const { product, day } of good.slice(0, TRIES)) {
+  const good = images.filter(({ day }) => day < from && isMidSeason(latitude, day));
+  const isNew = ({ day, clouds }) =>
+    clouds < CLEAR && !references.some((known) => isSameSeason(day, known.day));
+  const order = [...good.filter(isNew), ...good.filter((image) => !isNew(image))];
+  for (const { product, day } of order.slice(0, TRIES)) {
     const picture = await openPicture(product, parcel).catch((error) => {
       console.log(`${day}  ${error.message}`);
     });

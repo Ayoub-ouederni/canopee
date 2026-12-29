@@ -7,7 +7,7 @@
  * account. Where they come from does not matter: a file is only good if its BLAKE3 hash is in the
  * receipt.
  */
-import { middle } from "./place.js";
+import { IMAGE, middle, pixelAt } from "./place.js";
 
 const CATALOGUE = "https://stac.dataspace.copernicus.eu/v1/search";
 const TRACES = "https://trace.dataspace.copernicus.eu/api/v1/traces/name/";
@@ -23,8 +23,69 @@ export function dayOf(product) {
   return product.slice(11, 19);
 }
 
+/** The day that comes some days after another one: `daysAfter("20261231", 1)` is `20270101`. */
+export function daysAfter(day, count) {
+  const [year, month, date] = [day.slice(0, 4), day.slice(4, 6), day.slice(6)].map(Number);
+  const later = new Date(Date.UTC(year, month - 1, date + count));
+  return later.toISOString().slice(0, 10).replaceAll("-", "");
+}
+
+/** Days between two dates, whatever their order. */
+function daysBetween(first, second) {
+  const time = (day) => Date.UTC(day.slice(0, 4), day.slice(4, 6) - 1, day.slice(6));
+  return Math.abs(time(first) - time(second)) / 86_400_000;
+}
+
+/**
+ * Whether a day is at most 30 days from the date of a reference, in any year. The contract only
+ * believes a loss at that time of the year: trees can be bare at another one.
+ */
+export function isSameSeason(day, reference) {
+  const year = Number(day.slice(0, 4));
+  const date = reference.slice(4).replace("0229", "0228");
+  return [year - 1, year, year + 1].some((year) => daysBetween(day, `${year}${date}`) <= 30);
+}
+
 /** Copernicus signed no list of files for an image. */
 export class NoReceipt extends Error {}
+
+/**
+ * The pixel at some coordinates: `{ tile, column, row }`. Tiles overlap and do not fill the whole
+ * grid that names them, so the catalogue tells which ones show this place. The best one is where the
+ * place is the farthest from the edges.
+ *
+ * @param json downloads an address and reads it as JSON
+ */
+export async function locate(latitude, longitude, json) {
+  if (!(Math.abs(latitude) <= 84 && Math.abs(longitude) <= 180)) {
+    throw new RangeError("These coordinates are out of the grid of images");
+  }
+  const query = { ...at(latitude, longitude), fields: "id,-links,-assets,-geometry,-bbox" };
+  const { features } = await json(`${CATALOGUE}?${new URLSearchParams(query)}`);
+  const tiles = new Set(features.map(({ id }) => tileOf(id)));
+  const margin = ({ column, row }) => Math.min(column, row, IMAGE - 1 - column, IMAGE - 1 - row);
+  const [best] = [...tiles]
+    .map((tile) => pixelAt(tile, latitude, longitude))
+    .sort((a, b) => margin(b) - margin(a));
+  if (!best || margin(best) < 0) throw new Error("The satellites do not look at this place");
+  return best;
+}
+
+/** A search for the latest images of a place. */
+function at(latitude, longitude) {
+  const box = [longitude, latitude, longitude + 1e-4, latitude + 1e-4];
+  return {
+    collections: "sentinel-2-l2a",
+    bbox: box.map((side) => side.toFixed(4)).join(),
+    sortby: "-datetime",
+    limit: "100",
+  };
+}
+
+/** The tile of an image, such as `20LKP`. */
+function tileOf(product) {
+  return product.slice(39, 44);
+}
 
 /**
  * Images that show a parcel and can be downloaded, the latest first: `[{ product, day, clouds }]`.
@@ -33,23 +94,21 @@ export class NoReceipt extends Error {}
  * @param parcel `{ tile, column, row, width, height }`
  * @param json downloads an address and reads it as JSON
  * @param {{ date?: string, clouds?: number, clearest?: boolean, limit?: number }} options
- *   `date`: a day (`yyyymmdd`), a month (`yyyymm`) or a year (`yyyy`); `clouds`: the most clouds to
- *   accept; `clearest`: start with the clearest image instead; `limit`: at most 100
+ *   `date`: a day (`yyyymmdd`), a month (`yyyymm`), a year (`yyyy`), or two of them with a dash in
+ *   between; `clouds`: the most clouds to accept; `clearest`: start with the clearest image
+ *   instead; `limit`: at most 1000
  */
 export async function search(parcel, json, { date, clouds = 100, clearest, limit = 100 } = {}) {
   // The satellite only sees a part of some tiles: the parcel must be on that part.
   const { latitude, longitude } = middle(parcel);
   const query = new URLSearchParams({
-    collections: "sentinel-2-l2a",
-    bbox: [longitude, latitude, longitude + 1e-4, latitude + 1e-4]
-      .map((at) => at.toFixed(4))
-      .join(),
+    ...at(latitude, longitude),
     filter: `grid:code='MGRS-${parcel.tile}' AND eo:cloud_cover<=${clouds}`,
     "filter-lang": "cql2-text",
     fields: "id,properties.eo:cloud_cover,-links,-assets,-geometry,-bbox",
-    sortby: clearest ? "+eo:cloud_cover" : "-datetime",
     limit: String(limit),
   });
+  if (clearest) query.set("sortby", "+eo:cloud_cover");
   if (date) query.set("datetime", interval(date));
   const [{ features }, copies] = await Promise.all([
     json(`${CATALOGUE}?${query}`),
@@ -97,12 +156,16 @@ function processing(product) {
   return product.slice(27, 32);
 }
 
-/** From the first to the last second of a day, a month or a year. */
+/** From the first to the last second of a day, a month or a year, or from one to another. */
 function interval(date) {
-  const [year, month, day] = [date.slice(0, 4), date.slice(4, 6), date.slice(6, 8)].map(Number);
-  const start = Date.UTC(year, (month || 1) - 1, day || 1);
-  const end = Date.UTC(year + (month ? 0 : 1), month - (day ? 1 : 0), day ? day + 1 : 1);
-  return `${new Date(start).toISOString()}/${new Date(end - 1000).toISOString()}`;
+  const ends = date.split("-").map((date) => {
+    const [year, month, day] = [date.slice(0, 4), date.slice(4, 6), date.slice(6, 8)].map(Number);
+    const start = Date.UTC(year, (month || 1) - 1, day || 1);
+    const next = Date.UTC(year + (month ? 0 : 1), month - (day ? 1 : 0), day ? day + 1 : 1);
+    return [start, next - 1000];
+  });
+  const [start, end] = [ends[0][0], ends.at(-1)[1]].map((time) => new Date(time).toISOString());
+  return `${start}/${end}`;
 }
 
 export function receiptUrl(product) {
@@ -125,7 +188,7 @@ export function readTraces(traces, product) {
 
 /** Addresses of the three files of an image that the contract reads. */
 export async function fileUrls(product, json) {
-  const prefix = `${folder(product.slice(39, 44))}/${product}.SAFE/GRANULE/`;
+  const prefix = `${folder(tileOf(product))}/${product}.SAFE/GRANULE/`;
   const { items = [] } = await json(`${BUCKET}?prefix=${prefix}&maxResults=500&fields=items(name)`);
   const address = ([name, ending]) => {
     const item = items.find((item) => item.name.endsWith(`_${ending}.jp2`));

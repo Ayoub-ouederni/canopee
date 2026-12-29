@@ -57,16 +57,16 @@ So the rule knows dense forests in leaf. Where trees are sparse or dry, the cont
 
 `npm run study` (downloads about 150 MB into `cache/`, needs [uv](https://docs.astral.sh/uv/))
 
-We cut the tile into parcels of 29 hectares and kept the 22,763 that were forest in 2019, 2021 and 2023. Then we applied the rule of the contract to twelve pictures from July to October 2026. There is no ground truth, so we call a loss *false* when a clear picture of the next 30 days shows the forest. This finds some false alarms, not all: when no clear picture follows, we cannot know, and in real life nobody could answer either.
+We cut the tile into parcels of 29 hectares and kept the 22,763 that were forest on the pictures of 7 August 2019, 7 July 2021 and 22 July 2023. Then we applied the rules of the contract to twelve pictures from July to October 2026. Losses only count until 6 September, 30 days after the date of the first reference. There is no ground truth, so we call a loss *false* when a clear picture of the next 30 days shows the forest. This finds some false alarms, not all: when no clear picture follows, we cannot know, and in real life nobody could answer either.
 
 | If the contract closed after | Parcels that lose their money | Of which standing |
 |---|---|---|
-| one bad picture | 664 | 413 |
-| two bad pictures | 142 | 20 |
+| one bad picture | 431 | 354 |
+| two bad pictures | 76 | 16 |
 
 The worst day is 16 July 2026: under thin haze, 306 parcels look lost and 293 of them are not. This is why a loss can always be answered.
 
-The same study fixed the cloud rule. A 60 m pixel is clear only if its nine 20 m pixels are. With five out of nine, 771 standing parcels were hit instead of 413 (`npm run study -- --parts 5`).
+The same study fixed the cloud rule. A 60 m pixel is clear only if its nine 20 m pixels are. With five out of nine, 631 standing parcels were hit instead of 354 (`npm run study -- --parts 5`).
 
 ## Cost
 
@@ -76,19 +76,20 @@ A transaction may use 400 million instructions.
 
 | Action, for 29 hectares | Million instructions |
 |---|---|
-| First use of an image signed with an RSA-2048 key: signature, hashes, pixels | 36 to 57 |
+| First use of an image signed with an RSA-2048 key: signature, hashes, pixels | 51 to 57 |
 | The same with an RSA-4096 key (images of 2024 and 2026) | 95 to 108 |
-| The same for images made since 21 September 2026, whose tiles are larger | 127 to 183 |
+| The same for images made since 21 September 2026, whose tiles are larger | 175 to 183 |
 | Three references in one transaction, receipts already checked | 112 |
 | Create an agreement | 1 |
 | Bring a picture to an agreement | 98 |
 | Settle | 1 |
 | Add a certificate of Copernicus | 27 to 45, or 111 if another authority stands in between |
 
-- The largest parcel, 24 × 24 pixels, takes 75 to 113 million, and up to 240 on the images made since 21 September 2026.
+- The largest parcel, 24 × 24 pixels, takes 75 to 113 million once the receipt is checked, and up to 240 on the images made since 21 September 2026.
 - Elsewhere on Earth, the most that we saw on the network for 9 × 9 pixels is 215 million, in Peru.
 - The evidence for one picture of the demo weighs 41 to 71 KB, receipt included. A transaction may weigh 132 KB. When evidence is heavier than 80 KB, the tools send the receipt first, in a transaction of its own.
 - On the test network, a picture costs about 0.1 XLM, and creating an agreement about 0.6 XLM.
+- For the largest parcel (207 hectares), we paid 0.17 XLM for each reference, 0.56 to create the agreement and 0.22 for a picture: about 1.3 XLM for an agreement that ends well.
 
 ## The storage
 
