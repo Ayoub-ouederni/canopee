@@ -7,11 +7,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { contract, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 import { toHex } from "../sdk/evidence.js";
+import { askFriendbot } from "../sdk/network.js";
 import { root } from "./copernicus.mjs";
 import {
   demo,
   evidenceOf,
-  fund,
   images,
   network,
   openAccount,
@@ -84,7 +84,7 @@ async function inParallel(items, job) {
   const queue = [...items.entries()];
   const worker = async () => {
     const helper = Keypair.random();
-    await fund(helper);
+    await askFriendbot(helper);
     const contracts = openContracts(deployment, options, helper);
     for (let next; (next = queue.shift());) results[next[0]] = await job(next[1], contracts);
   };

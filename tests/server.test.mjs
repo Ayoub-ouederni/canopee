@@ -37,6 +37,17 @@ test("nothing else is served", async () => {
   }
 });
 
+test("the relay only answers for names of images", async () => {
+  const paths = [
+    "/receipt/",
+    "/receipt/https:%2F%2Fexample.com",
+    "/receipt/S2A_MSIL2A_20260822T143821_N0512_R096_T20LKP_20260823T020511.SAFE",
+    "/issuer/../receipt/x",
+    "/other/S2A_MSIL2A_20260822T143821_N0512_R096_T20LKP_20260823T020511",
+  ];
+  for (const path of paths) assert.equal(await status(path), 404, path);
+});
+
 test("a broken address does not stop the server", async () => {
   assert.equal(await status("/%"), 404);
   assert.equal(await status("/data/%00"), 404);

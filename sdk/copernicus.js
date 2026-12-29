@@ -2,10 +2,14 @@
  * Where to find signed receipts and images. This module only knows names and addresses: the caller
  * downloads, in a browser or in Node.
  *
- * Receipts come from the Copernicus Traceability Service. Images come from the public copy of
- * Sentinel-2 on Google Cloud, which needs no account. Where they come from does not matter: a file
- * is only good if its BLAKE3 hash is in the signed receipt.
+ * The catalogue of Copernicus tells what was seen and the clouds, and its Traceability Service gives
+ * the receipts. Images come from the public copy of Sentinel-2 on Google Cloud, which needs no
+ * account. Where they come from does not matter: a file is only good if its BLAKE3 hash is in the
+ * receipt.
  */
+import { middle } from "./place.js";
+
+const CATALOGUE = "https://stac.dataspace.copernicus.eu/v1/search";
 const TRACES = "https://trace.dataspace.copernicus.eu/api/v1/traces/name/";
 const BUCKET = "https://storage.googleapis.com/storage/v1/b/gcp-public-data-sentinel-2/o";
 /** How Copernicus calls the three files: classification, band 8A, band 12. */
@@ -19,23 +23,86 @@ export function dayOf(product) {
   return product.slice(11, 19);
 }
 
+/** Copernicus signed no list of files for an image. */
+export class NoReceipt extends Error {}
+
 /**
- * Names of the images of a tile, from the oldest to the latest.
+ * Images that show a parcel and can be downloaded, the latest first: `[{ product, day, clouds }]`.
+ * `clouds` is the share of the whole image under clouds, in percent.
  *
- * @param date a day (`yyyymmdd`), a month (`yyyymm`) or a year (`yyyy`)
+ * @param parcel `{ tile, column, row, width, height }`
  * @param json downloads an address and reads it as JSON
+ * @param {{ date?: string, clouds?: number, clearest?: boolean, limit?: number }} options
+ *   `date`: a day (`yyyymmdd`), a month (`yyyymm`) or a year (`yyyy`); `clouds`: the most clouds to
+ *   accept; `clearest`: start with the clearest image instead; `limit`: at most 100
  */
-export async function findProducts(tile, date, json) {
-  const found = await Promise.all(
-    ["A", "B", "C"].map(async (satellite) => {
-      const prefix = `${folder(tile)}/S2${satellite}_MSIL2A_${date}`;
-      const { prefixes = [] } = await json(`${BUCKET}?prefix=${prefix}&delimiter=/`);
-      return prefixes.map((name) => name.split("/").at(-2).replace(".SAFE", ""));
-    }),
-  );
-  // The values of the pixels are only understood since processing version 05.00.
-  const usable = found.flat().filter((name) => PRODUCT.test(name));
-  return usable.sort((a, b) => a.slice(11).localeCompare(b.slice(11)));
+export async function search(parcel, json, { date, clouds = 100, clearest, limit = 100 } = {}) {
+  // The satellite only sees a part of some tiles: the parcel must be on that part.
+  const { latitude, longitude } = middle(parcel);
+  const query = new URLSearchParams({
+    collections: "sentinel-2-l2a",
+    bbox: [longitude, latitude, longitude + 1e-4, latitude + 1e-4]
+      .map((at) => at.toFixed(4))
+      .join(),
+    filter: `grid:code='MGRS-${parcel.tile}' AND eo:cloud_cover<=${clouds}`,
+    "filter-lang": "cql2-text",
+    fields: "id,properties.eo:cloud_cover,-links,-assets,-geometry,-bbox",
+    sortby: clearest ? "+eo:cloud_cover" : "-datetime",
+    limit: String(limit),
+  });
+  if (date) query.set("datetime", interval(date));
+  const [{ features }, copies] = await Promise.all([
+    json(`${CATALOGUE}?${query}`),
+    listCopies(parcel.tile, json),
+  ]);
+  return features.flatMap(({ id, properties }) => {
+    // Copernicus made some images again, without a detailed receipt. The catalogue only names the
+    // new version, and the public copy still has the first one. Two images of one shot with the same
+    // processing version are something else: two halves of a tile.
+    const versions = copies.get(shot(id)) ?? [];
+    const product = versions.find((name) => name === id || processing(name) !== processing(id));
+    return product ? [{ product, day: dayOf(id), clouds: properties["eo:cloud_cover"] }] : [];
+  });
+}
+
+/** Images of a tile in the public copy, by shot, and the version made first comes first. */
+async function listCopies(tile, json) {
+  const copies = new Map();
+  const list = `${BUCKET}?prefix=${folder(tile)}/S2&delimiter=/&maxResults=5000`;
+  let page = "";
+  do {
+    const { prefixes = [], nextPageToken } = await json(
+      `${list}&fields=prefixes,nextPageToken&pageToken=${encodeURIComponent(page)}`,
+    );
+    for (const prefix of prefixes) {
+      const product = prefix.split("/").at(-2).replace(".SAFE", "");
+      // The values of the pixels are only understood since processing version 05.00.
+      if (!PRODUCT.test(product)) continue;
+      copies.set(shot(product), [...(copies.get(shot(product)) ?? []), product]);
+    }
+    page = nextPageToken;
+  } while (page);
+  const madeOn = (product) => product.slice(45);
+  copies.forEach((versions) => versions.sort((a, b) => (madeOn(a) < madeOn(b) ? -1 : 1)));
+  return copies;
+}
+
+/** The satellite and the time of an image. All its versions have the same. */
+function shot(product) {
+  return product.slice(0, 26);
+}
+
+/** The version of the processing, such as `N0512`. */
+function processing(product) {
+  return product.slice(27, 32);
+}
+
+/** From the first to the last second of a day, a month or a year. */
+function interval(date) {
+  const [year, month, day] = [date.slice(0, 4), date.slice(4, 6), date.slice(6, 8)].map(Number);
+  const start = Date.UTC(year, (month || 1) - 1, day || 1);
+  const end = Date.UTC(year + (month ? 0 : 1), month - (day ? 1 : 0), day ? day + 1 : 1);
+  return `${new Date(start).toISOString()}/${new Date(end - 1000).toISOString()}`;
 }
 
 export function receiptUrl(product) {
@@ -47,7 +114,7 @@ export function readTraces(traces, product) {
   const trace = traces.find(
     ({ event, signature }) => event === "CREATE" && signature.message.includes("_B8A_60m.jp2"),
   );
-  if (!trace) throw new Error(`Copernicus has no detailed receipt for ${product}`);
+  if (!trace) throw new NoReceipt(`Copernicus has no detailed receipt for ${product}`);
   const { message, signature, certificate } = trace.signature;
   return {
     message: new TextEncoder().encode(message),
@@ -68,9 +135,15 @@ export async function fileUrls(product, json) {
   return Object.fromEntries(Object.entries(FILE_NAMES).map(address));
 }
 
-/** Address of the description of an image, with its share of clouds. */
-export function descriptionUrl(product) {
-  return media(`${folder(product.slice(39, 44))}/${product}.SAFE/MTD_MSIL2A.xml`);
+/**
+ * Address of the certificate of the authority that issued a certificate (DER), if it is written
+ * inside. Such an authority is itself vouched for by another one.
+ */
+export function issuerUrl(certificate) {
+  const text = Array.from(certificate, (byte) => String.fromCharCode(byte)).join("");
+  // Object identifier 1.3.6.1.5.5.7.48.2, then an address after its type and its length.
+  const at = text.indexOf("\x2b\x06\x01\x05\x05\x07\x30\x02\x86");
+  return at < 0 ? undefined : text.slice(at + 10, at + 10 + certificate[at + 9]);
 }
 
 function folder(tile) {

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
 import { buildEvidence, toHex } from "../sdk/evidence.js";
-import { Contract, findServer } from "../sdk/network.js";
+import { askFriendbot, Contract, findServer } from "../sdk/network.js";
 import { fit, locate } from "../sdk/place.js";
 import { FILES } from "../sdk/prover.js";
 import { prover, root } from "./copernicus.mjs";
@@ -13,7 +13,6 @@ export const RPC_URLS = [
   "https://soroban-testnet.stellar.org",
   "https://soroban-rpc.testnet.stellar.gateway.fm",
 ];
-const FRIENDBOT = "https://friendbot.stellar.org";
 /** Tokens of Stellar count in ten-millionths. */
 export const UNIT = 10_000_000n;
 const STATUSES = {
@@ -109,17 +108,11 @@ export async function openAccount() {
   const file = path.join(root, "cache/account");
   if (!fs.existsSync(file)) {
     const keypair = Keypair.random();
-    await fund(keypair);
+    await askFriendbot(keypair);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, keypair.secret(), { mode: 0o600 });
   }
   return Keypair.fromSecret(fs.readFileSync(file, "utf8"));
-}
-
-/** Asks for free test money. */
-export async function fund(keypair) {
-  const response = await fetch(`${FRIENDBOT}?addr=${keypair.publicKey()}`);
-  if (!response.ok) throw new Error(`Friendbot answered ${response.status}`);
 }
 
 export async function network() {

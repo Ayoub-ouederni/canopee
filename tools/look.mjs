@@ -11,9 +11,8 @@
  * agreement is if there is no `--day`. Add `--send` to bring the picture to that agreement: if it
  * proves a loss, the bounty goes to the account of this computer.
  */
-import { dayOf } from "../sdk/copernicus.js";
 import { fromHex, readBits } from "../sdk/evidence.js";
-import { findProducts } from "./copernicus.mjs";
+import { search } from "./copernicus.mjs";
 import { look, openPicture, prepare } from "./pictures.mjs";
 import {
   chosenParcel,
@@ -47,17 +46,19 @@ if (id && !day) {
 const parcel = id ? (await agreementOf(id)).terms.parcel : chosenParcel();
 if (!day || !parcel) stop(USAGE);
 
-const products = await findProducts(parcel.tile, day);
-if (products.length === 0) {
-  stop(`No image of tile ${parcel.tile} for ${day}. Try a month, such as ${day.slice(0, 6)}.`);
+const found = await search(parcel, { date: day });
+if (found.length === 0) {
+  stop(`No image of this place for ${day}. Try a month, such as ${day.slice(0, 6)}.`);
 }
 if (day.length < 8) {
-  products.forEach((product) => console.log(dayOf(product), product));
+  console.log("Day        Clouds over the whole image");
+  found.forEach(({ day, clouds }) => console.log(`${day}   ${Math.round(clouds)} %`));
   process.exit();
 }
 
 const { width, height } = parcel;
-const product = products.at(-1);
+const [{ product }] = found;
+if (found.length > 1) console.log(`${found.length} images on that day. This is the latest.`);
 console.log(
   `${product}\nParcel of ${width} x ${height} pixels at column ${parcel.column}, row ${parcel.row}`,
 );

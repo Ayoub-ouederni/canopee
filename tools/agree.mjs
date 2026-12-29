@@ -10,9 +10,9 @@
  * play money of the demo. The account of this computer pays, or the `--identity` of stellar-cli.
  */
 import { Address } from "@stellar/stellar-sdk";
-import { dayOf } from "../sdk/copernicus.js";
 import { fromHex, toHex } from "../sdk/evidence.js";
-import { cloudCover, findProducts } from "./copernicus.mjs";
+import { hasLeaves, middle } from "../sdk/place.js";
+import { search } from "./copernicus.mjs";
 import { look, openPicture, prepare } from "./pictures.mjs";
 import {
   chosenParcel,
@@ -106,40 +106,21 @@ Move the money:    npm run settle -- --agreement ${id}`);
 
 /** The first clear picture of the year, among the least cloudy, on which the parcel is a forest. */
 async function bestPicture(year) {
-  const products = (await findProducts(parcel.tile, String(year))).filter(
-    (product) => dayOf(product) < from && isGrowing(Number(product.slice(15, 17))),
-  );
-  const covers = new Map();
-  for (let i = 0; i < products.length; i += 12) {
-    const some = products.slice(i, i + 12);
-    const found = await Promise.all(some.map((product) => cloudCover(product).catch(() => 100)));
-    some.forEach((product, j) => covers.set(product, found[j]));
-  }
-  const best = products.toSorted((a, b) => covers.get(a) - covers.get(b)).slice(0, TRIES);
-  for (const product of best) {
+  const images = await search(parcel, { date: String(year), clearest: true });
+  const { latitude } = middle(parcel);
+  const good = images.filter(({ day }) => day < from && hasLeaves(latitude, day));
+  for (const { product, day } of good.slice(0, TRIES)) {
     const picture = await openPicture(product, parcel).catch((error) => {
-      console.log(`${dayOf(product)}  ${error.message}`);
+      console.log(`${day}  ${error.message}`);
     });
     if (!picture) continue;
     const pixels = look(picture);
     const share = (test) => Math.round((100 * pixels.filter(test).length) / pixels.length);
     const [clear, forest] = [share((p) => p.clear), share((p) => p.clear && p.forest)];
-    const good = pixels.filter((p) => p.clear && p.forest).length >= 0.97 * pixels.length;
-    console.log(`${dayOf(product)}  ${clear} % clear, ${forest} % forest${good ? "  kept" : ""}`);
-    if (good) return picture;
+    const kept = pixels.filter((p) => p.clear && p.forest).length >= 0.97 * pixels.length;
+    console.log(`${day}  ${clear} % clear, ${forest} % forest${kept ? "  kept" : ""}`);
+    if (kept) return picture;
   }
-}
-
-/** Leaves fall in winter far from the equator: a true forest then looks like bare land. */
-function isGrowing(month) {
-  const latitude = tileLatitude();
-  if (Math.abs(latitude) < 24) return true;
-  return latitude > 0 ? month >= 5 && month <= 9 : month >= 11 || month <= 3;
-}
-
-/** Middle of the band of 8 degrees that gives a tile its letter. */
-function tileLatitude() {
-  return "CDEFGHJKLMNPQRSTUVWX".indexOf(parcel.tile[2]) * 8 - 76;
 }
 
 function units(sum) {

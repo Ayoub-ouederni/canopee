@@ -83,6 +83,12 @@ fn answer(operation: u32, message: &[u8]) -> Result<Vec<u8>> {
         6 => input.parcel()?.check().map(|()| vec![]),
         // RSA modulus of a certificate.
         7 => Certificate::parse(input.bytes()?).map(|found| found.modulus.to_vec()),
+        // The classification that comes with an image: nine classes for each pixel of a parcel.
+        8 => {
+            let pack = Pack::from_bytes(input.bytes()?)?;
+            let classes = pack.pixels(input.parcel()?.window(pack.kind))?;
+            Ok(classes.iter().map(|class| *class as u8).collect())
+        }
         _ => Err(Error::MalformedProof),
     }
 }

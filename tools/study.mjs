@@ -7,9 +7,9 @@
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fetchFiles, fetchReceipt, findProducts, root } from "./copernicus.mjs";
+import { fetchFiles, fetchReceipt, root, search } from "./copernicus.mjs";
 
-const TILE = "20LKP";
+const TILE = { tile: "20LKP", column: 0, row: 0, width: 1_830, height: 1_830 };
 const REFERENCES = ["20190807", "20210707", "20230722"];
 const PERIOD = [
   ...["20260716", "20260731", "20260805", "20260815", "20260822", "20260825"],
@@ -18,7 +18,7 @@ const PERIOD = [
 
 const folders = [];
 for (const day of [...REFERENCES, ...PERIOD]) {
-  const product = (await findProducts(TILE, day)).at(-1);
+  const [{ product }] = await search(TILE, { date: day });
   await fetchFiles(product, await fetchReceipt(product));
   folders.push(path.join(root, "cache", product));
   console.error(`checked ${product}`);

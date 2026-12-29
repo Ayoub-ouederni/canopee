@@ -9,6 +9,7 @@ import {
 } from "@stellar/stellar-sdk";
 
 const { SUCCESS } = rpc.Api.GetTransactionStatus;
+const FRIENDBOT = "https://friendbot.stellar.org";
 
 /** A refusal with the name that the contract gave to it, such as `ImageModified`. */
 export class Refusal extends Error {
@@ -19,6 +20,34 @@ export class Refusal extends Error {
     /** The failed transaction, if there is one. */
     this.hash = hash;
   }
+}
+
+/** A transaction that the network did not take. It changed nothing and cost nothing. */
+class NotTaken extends Error {}
+
+/** Runs a job again when a server stumbles. The refusals of a contract are final. */
+export async function retry(job, times = 3) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await job();
+    } catch (error) {
+      if (error instanceof Refusal || attempt === times) throw error;
+      await pause(1_500 * attempt);
+    }
+  }
+}
+
+function pause(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+/** Asks the free service of the test network for a funded account. */
+export function askFriendbot(keypair) {
+  return retry(async () => {
+    const answer = await fetch(`${FRIENDBOT}?addr=${keypair.publicKey()}`);
+    if (answer.ok || (await answer.text()).includes("already funded")) return;
+    throw new Error("The free account service of the test network does not answer");
+  });
 }
 
 /** Returns the first server that answers, among several that serve the same network. */
@@ -68,8 +97,11 @@ export class Contract {
 
   /** Sends a transaction and waits for its result. */
   async send(method, args = {}) {
-    const { result, call } = await this.simulate(method, args);
-    const sent = await this.#send(call.built);
+    const { result, hash } = await retry(async () => {
+      const { result, call } = await this.simulate(method, args);
+      return { result, hash: await this.#submit(call.built) };
+    });
+    const sent = await this.#wait(hash);
     if (sent.status !== SUCCESS) throw this.#explain(this.#failure(sent), sent.txHash);
     // The state may have changed since the simulation: the answer of the network is the good one.
     const value = sent.returnValue && this.spec.funcResToNative(method, sent.returnValue);
@@ -100,24 +132,34 @@ export class Contract {
       networkPassphrase: this.options.networkPassphrase,
       sorobanData: others.map((call) => call.simulationData.transactionData).reduce(combine),
     });
-    const sent = await this.#send(copy.clearOperations().addOperation(operation).build());
+    const hash = await this.#submit(copy.clearOperations().addOperation(operation).build());
+    const sent = await this.#wait(hash);
     if (sent.status === SUCCESS) throw new Error(`${sent.txHash} was accepted`);
     return this.#explain(this.#failure(sent), sent.txHash);
   }
 
-  async #send(transaction) {
+  /** Gives a transaction to the network, and returns its hash. */
+  async #submit(transaction) {
     transaction.sign(this.keypair);
-    let sent = await this.server.sendTransaction(transaction);
-    for (let i = 0; sent.status === "TRY_AGAIN_LATER" && i < 5; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
-      sent = await this.server.sendTransaction(transaction);
-    }
+    const sent = await retry(async () => {
+      // The network runs a transaction once, even if it gets it several times.
+      const sent = await this.server.sendTransaction(transaction);
+      if (sent.status === "TRY_AGAIN_LATER") throw new NotTaken("The test network is too busy");
+      return sent;
+    }, 5);
     if (sent.status === "ERROR") {
-      throw new Error(`The network refused the transaction: ${sent.errorResult?.result?.type}`);
+      throw new NotTaken(
+        `The network did not take the transaction: ${sent.errorResult?.result?.type}`,
+      );
     }
-    const answer = await this.server.pollTransaction(sent.hash, { attempts: 40 });
-    if (answer.status === "NOT_FOUND") throw new Error(`No answer for transaction ${sent.hash}`);
-    return { ...answer, txHash: sent.hash };
+    return sent.hash;
+  }
+
+  /** Waits until a transaction is in a ledger. */
+  async #wait(hash) {
+    const answer = await retry(() => this.server.pollTransaction(hash, { attempts: 60 }));
+    if (answer.status === "NOT_FOUND") throw new Error(`No answer for transaction ${hash}`);
+    return { ...answer, txHash: hash };
   }
 
   /** The diagnostic of a failed transaction, as text that contains the error code. */

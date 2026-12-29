@@ -1,5 +1,5 @@
 /** Real pictures for the contract: from public servers to evidence that a transaction can carry. */
-import { buildEvidence, fromHex, keyId, toHex } from "../sdk/evidence.js";
+import { addCertificate, buildEvidence, fromHex, keyId, toHex } from "../sdk/evidence.js";
 import { dayOf } from "../sdk/copernicus.js";
 import { FILES } from "../sdk/prover.js";
 import { fetchFiles, fetchIssuer, fetchReceipt, prover } from "./copernicus.mjs";
@@ -34,7 +34,7 @@ export async function prepare(picture, contracts, sender) {
   const id = fromHex(key);
   if (!(await reader.simulate("key", { id })).result) {
     console.log("The reader does not know the key of this picture yet. Adding its certificate…");
-    await addCertificate((await sender()).reader, certificate);
+    await teach((await sender()).reader, certificate);
   }
   const { result: recorded } = await reader.simulate("is_recorded", { product, key: id });
   const evidence = buildEvidence(prover, picture, parcel, recorded);
@@ -51,19 +51,9 @@ export async function prepare(picture, contracts, sender) {
   return buildEvidence(prover, picture, parcel, true);
 }
 
-/** Proves a key of Copernicus to the reader. Returns its identifier. */
-export async function addCertificate(reader, certificate) {
-  const add = (intermediate) => reader.send("add_certificate", { certificate, intermediate });
-  let sent;
-  try {
-    sent = await add(undefined);
-  } catch (error) {
-    if (error.reason !== "UnknownAuthority") throw error;
-    // The certificate may come from an authority that a pinned one vouches for.
-    const intermediate = await fetchIssuer(certificate);
-    if (!intermediate) throw error;
-    sent = await add(intermediate);
-  }
+/** Proves a key of Copernicus to the reader. Returns the transaction. */
+export async function teach(reader, certificate) {
+  const sent = await addCertificate(reader, certificate, () => fetchIssuer(certificate));
   console.log(`Key ${toHex(sent.result).slice(0, 8)}… added\n  ${sent.hash}`);
   return sent;
 }

@@ -1,9 +1,10 @@
 /** The tools that prepare the evidence. No network needed. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dayOf, PRODUCT } from "../sdk/copernicus.js";
+import { dayOf, issuerUrl, NoReceipt, PRODUCT, readTraces, search } from "../sdk/copernicus.js";
 import { buildEvidence, fromHex, keyId, readBits, toHex } from "../sdk/evidence.js";
-import { fit, locate } from "../sdk/place.js";
+import { Refusal, retry } from "../sdk/network.js";
+import { fit, locate, middle } from "../sdk/place.js";
 import { FILES, readReceipt } from "../sdk/prover.js";
 import { demo, image, images, json, parcel, prover, read } from "./data.mjs";
 
@@ -89,6 +90,15 @@ test("a certificate leads to the name of its key", async () => {
   }
 });
 
+test("a certificate tells where its issuer is", () => {
+  const address = (name) => issuerUrl(read(`data/certificates/${name}.der`));
+  assert.equal(
+    address("copernicus-2025-12-19"),
+    "http://cacerts.geotrust.com/GeoTrustTLSRSACAG1.crt",
+  );
+  assert.equal(address("lets-encrypt-2026-11-27"), "http://yr1.i.lencr.org/");
+});
+
 test("names of images", () => {
   for (const { product, day } of images) {
     assert.match(product, PRODUCT);
@@ -108,13 +118,76 @@ test("coordinates lead to the right tile", () => {
     assert.equal(locate(latitude, longitude).tile, tile);
   }
   const { latitude, longitude } = json("data/backgrounds/places.json").standing;
-  const { tile, column, row } = locate(latitude, longitude);
-  const { column: left, row: top } = parcel("standing");
-  assert.equal(tile, demo.tile);
-  assert.ok(column >= left && column < left + 9 && row >= top && row < top + 9);
+  const back = middle(parcel("standing"));
+  assert.ok(Math.abs(back.latitude - latitude) < 1e-4);
+  assert.ok(Math.abs(back.longitude - longitude) < 1e-4);
+});
+
+test("a pixel and its coordinates lead to each other", () => {
+  for (let latitude = -79.5; latitude < 80; latitude += 7.3) {
+    for (let longitude = -179.5; longitude < 180; longitude += 11.7) {
+      const pixel = { ...locate(latitude, longitude), width: 1, height: 1 };
+      const place = middle(pixel);
+      assert.deepEqual({ ...locate(place.latitude, place.longitude), width: 1, height: 1 }, pixel);
+      assert.ok(Math.abs(place.latitude - latitude) < 5e-4, `${latitude}, ${longitude}`);
+    }
+  }
 });
 
 test("bits and hexadecimal", () => {
   assert.deepEqual(readBits(Uint8Array.of(0b10100000), 4), [true, false, true, false]);
   assert.equal(toHex(fromHex("00ff10")), "00ff10");
+});
+
+test("the search gives the first version of an image, and only what can be downloaded", async () => {
+  const first = "S2B_MSIL2A_20230722T143729_N0509_R096_T20LKP_20230722T185154";
+  const again = "S2B_MSIL2A_20230722T143729_N0510_R096_T20LKP_20240929T075046";
+  const missing = "S2A_MSIL2A_20230717T143731_N0510_R096_T20LKP_20240913T001236";
+  const latest = "S2B_MSIL2A_20260904T143739_N0512_R096_T20LKP_20260904T181301";
+  const old = "S2B_MSIL2A_20190807T143751_N0213_R096_T20LKP_20190807T185154";
+  const asked = [];
+  const answer = async (url) => {
+    asked.push(url);
+    if (url.includes("/search?")) {
+      const feature = (id, i) => ({ id, properties: { "eo:cloud_cover": i } });
+      return { features: [latest, again, missing, old].map(feature) };
+    }
+    const folders = (names) => names.map((name) => `L2/tiles/20/L/KP/${name}.SAFE/`);
+    return url.endsWith("pageToken=")
+      ? { prefixes: folders([again, first]), nextPageToken: "next" }
+      : { prefixes: folders([latest, old]) };
+  };
+  const found = await search(parcel("lost"), answer, { date: "2023", clouds: 30 });
+  assert.deepEqual(found, [
+    { product: latest, day: "20260904", clouds: 0 },
+    { product: first, day: "20230722", clouds: 1 },
+  ]);
+  const query = new URL(asked.find((url) => url.includes("/search?"))).searchParams;
+  assert.equal(query.get("datetime"), "2023-01-01T00:00:00.000Z/2023-12-31T23:59:59.000Z");
+  assert.equal(query.get("filter"), "grid:code='MGRS-20LKP' AND eo:cloud_cover<=30");
+});
+
+test("an image without a list of its files is refused by name", () => {
+  const traces = [{ event: "CREATE", signature: { message: "S2B.SAFE.zip" } }];
+  assert.throws(() => readTraces(traces, "S2B"), NoReceipt);
+});
+
+test("a server that stumbles is asked again, a contract that refuses is not", async (t) => {
+  t.mock.method(globalThis, "setTimeout", (resume) => resume());
+  const failing = (times, error) => {
+    const job = async () => {
+      job.calls++;
+      if (job.calls <= times) throw error;
+      return "done";
+    };
+    return Object.assign(job, { calls: 0 });
+  };
+  const busy = failing(2, new Error("503"));
+  assert.equal(await retry(busy), "done");
+  const down = failing(9, new Error("503"));
+  await assert.rejects(retry(down), /503/);
+  assert.equal(down.calls, 3);
+  const refused = failing(9, new Refusal("ImageModified"));
+  await assert.rejects(retry(refused), Refusal);
+  assert.equal(refused.calls, 1);
 });

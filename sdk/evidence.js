@@ -34,6 +34,23 @@ export async function keyId(prover, certificate) {
   return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", prover.modulus(certificate))));
 }
 
+/**
+ * Proves a key of Copernicus to the reader. Anyone can do it: the contract checks that one of its
+ * two authorities issued the certificate.
+ *
+ * @param fetchIssuer downloads the certificate of the authority that issued this one
+ */
+export async function addCertificate(reader, certificate, fetchIssuer) {
+  const add = (intermediate) => reader.send("add_certificate", { certificate, intermediate });
+  try {
+    return await add(undefined);
+  } catch (error) {
+    if (error.reason !== "UnknownAuthority") throw error;
+    // The issuer may be an authority that a pinned one vouches for.
+    return add(await fetchIssuer());
+  }
+}
+
 /** Reads the bits of an observation: one boolean per pixel, row by row. */
 export function readBits(bytes, count) {
   return Array.from({ length: count }, (_, i) => ((bytes[i >> 3] >> (7 - (i & 7))) & 1) === 1);

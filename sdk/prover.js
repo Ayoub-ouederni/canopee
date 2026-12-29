@@ -53,6 +53,11 @@ export class Prover {
     return Array.from({ length: values.length / 4 }, (_, i) => pixel(4 * i));
   }
 
+  /** The classification that comes with an image: nine classes of 20 m for each pixel. */
+  classes(pack, parcel) {
+    return this.#run(8, pack, numbers(parcel));
+  }
+
   /** Fails with the reason if the contract refuses to read a parcel of this size at this place. */
   check(parcel) {
     this.#run(6, numbers(parcel));

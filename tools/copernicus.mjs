@@ -1,5 +1,4 @@
 /** Fetches signed receipts and images, checks them, and keeps them in `cache/`. */
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import * as copernicus from "../sdk/copernicus.js";
@@ -8,9 +7,9 @@ import { FILES, Prover, readReceipt } from "../sdk/prover.js";
 export const root = path.resolve(import.meta.dirname, "..");
 export const prover = await Prover.load(fs.readFileSync(path.join(root, "sdk/prover.wasm")));
 
-/** Names of the images of a tile for a day (`yyyymmdd`), a month (`yyyymm`) or a year (`yyyy`). */
-export function findProducts(tile, date) {
-  return copernicus.findProducts(tile, date, json);
+/** Images of a parcel: see `search` in `sdk/copernicus.js`. */
+export function search(parcel, options) {
+  return copernicus.search(parcel, json, options);
 }
 
 /** The receipt that Copernicus signed when it made an image. */
@@ -38,19 +37,9 @@ export async function fetchFiles(product, receipt) {
   return files;
 }
 
-/** Share of the whole image that is under clouds, in percent. */
-export async function cloudCover(product) {
-  const text = (await bytes(copernicus.descriptionUrl(product))).toString();
-  return Number(/<Cloud_Coverage_Assessment>([\d.]+)</.exec(text)?.[1] ?? 100);
-}
-
-/**
- * The certificate of the authority that signed a certificate, if the authority publishes it. Such an
- * authority is itself vouched for by another one.
- */
+/** The certificate of the authority that issued a certificate, if there is a way to get it. */
 export async function fetchIssuer(certificate) {
-  const { infoAccess } = new crypto.X509Certificate(certificate);
-  const url = /CA Issuers - URI:(\S+)/.exec(infoAccess ?? "")?.[1];
+  const url = copernicus.issuerUrl(certificate);
   return url && bytes(url);
 }
 

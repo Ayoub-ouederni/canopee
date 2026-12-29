@@ -4,10 +4,10 @@
  */
 import { Keypair } from "@stellar/stellar-sdk";
 import { toHex } from "../sdk/evidence.js";
+import { askFriendbot } from "../sdk/network.js";
 import {
   demo,
   evidenceOf,
-  fund,
   images,
   network,
   openContracts,
@@ -146,7 +146,7 @@ async function play(name, script, changes = {}) {
   await Promise.all(
     ["fund", "village", "neighbour"].map(async (who) => {
       const keypair = Keypair.random();
-      await fund(keypair);
+      await askFriendbot(keypair);
       people[who] = {
         address: keypair.publicKey(),
         ...openContracts(deployment, options, keypair),

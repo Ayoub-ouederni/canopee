@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { relay } from "./sdk/relay.js";
 
 const PORT = Number(process.env.PORT ?? 4101);
 const FOLDERS = ["data", "artifacts", "deployments"];
@@ -19,14 +20,24 @@ const TYPES = {
   ".woff2": "font/woff2",
 };
 
-export const server = http.createServer((request, response) => {
-  const file = locate(request.url);
-  if (!file) return response.writeHead(404).end("Not found");
-  response.writeHead(200, {
-    "content-type": TYPES[path.extname(file)] ?? "application/octet-stream",
-    "cache-control": "no-cache",
-  });
-  fs.createReadStream(file).pipe(response);
+export const server = http.createServer(async (request, response) => {
+  const address = pathOf(request.url);
+  const file = address && locate(address);
+  if (file) {
+    response.writeHead(200, {
+      "content-type": TYPES[path.extname(file)] ?? "application/octet-stream",
+      "cache-control": "no-cache",
+    });
+    return fs.createReadStream(file).pipe(response);
+  }
+  try {
+    const answer = address && (await relay(address));
+    if (!answer) return response.writeHead(404).end("Not found");
+    const body = Buffer.from(await answer.arrayBuffer());
+    response.writeHead(answer.status, { "content-type": "application/octet-stream" }).end(body);
+  } catch {
+    response.writeHead(502).end("Copernicus does not answer");
+  }
 });
 
 server.on("error", (error) => {
@@ -36,15 +47,18 @@ server.on("error", (error) => {
 });
 server.listen(PORT, "127.0.0.1", () => console.log(`Canopée is on http://localhost:${PORT}`));
 
-/** The file for an address, or nothing if it is not one of the public folders. */
-function locate(url) {
-  let address;
+/** The path of an address, or nothing if it is not a good one. */
+function pathOf(url) {
   try {
-    address = decodeURIComponent(new URL(url, "http://localhost").pathname);
+    const address = decodeURIComponent(new URL(url, "http://localhost").pathname);
+    return address.includes("\0") ? undefined : address;
   } catch {
     return undefined;
   }
-  if (address.includes("\0")) return undefined;
+}
+
+/** The file for a path, or nothing if it is not in one of the public folders. */
+function locate(address) {
   const wanted = path.normalize(address === "/" ? "/index.html" : address);
   const base = FOLDERS.includes(wanted.split(path.sep)[1]) ? "" : "site";
   const root = path.join(import.meta.dirname, base);
