@@ -15,7 +15,8 @@ pub struct Terms {
     /// clear and forest on all of them count. They also tell when the trees have leaves: a loss only
     /// counts at most 30 days from the date of one of them, whatever the year.
     pub references: Vec<Picture>,
-    /// First and last day (`yyyymmdd`) of the pictures that decide.
+    /// First and last day (`yyyymmdd`) of the pictures that decide. The last one must be in the
+    /// season of a reference, so that nobody can cut the forest at a time when no loss counts.
     pub first_day: u32,
     pub last_day: u32,
     /// Money for the community, advance included.
@@ -141,6 +142,9 @@ pub enum AgreementError {
     UnknownReference = 113,
     /// Less than 90 % of the parcel is clear and forest on all references, or it was lost since.
     NotAForest = 114,
+    /// The last day is more than 30 days from the date of every reference: a loss could not be shown
+    /// any more at the end of the period.
+    EndsOutOfSeason = 115,
 
     /// The key has no certificate, and the two sides did not accept it together.
     KeyNotAccepted = 120,

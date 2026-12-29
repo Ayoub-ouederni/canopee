@@ -6,102 +6,102 @@
   ],
   "passphrase": "Test SDF Network ; September 2015",
   "reader": {
-    "address": "CAU44N5YNNHDT3BSELO6UQD44UBLONCRGFUSGLECGPU6K7VFJBVNGUSF",
+    "address": "CA7PIRVBITPNJYSTI524WODPG6G2PTU4KS4TAVAIOWE4TXC7B7OLOJDE",
     "wasm_hash": "174d65b53b493f84aa19e96f70688a500c638f6e15fcac5f042cb1e4796a4329",
-    "transaction": "4c06f9ef674b10e9385d8bbcd3337ee567d75eea01be0f8156db76db80618bec"
+    "transaction": "96a2f1de9bebc2cbbdce18e71311cdd6516736eb8a7dc2b99dc64361a3a8ec13"
   },
   "agreement": {
-    "address": "CDEY2KRDKYMSKZOMS7DTXYGCIYDY6ODKVPVFTD76SFAX34RABC7FQC2W",
-    "wasm_hash": "ddd1dd5fe717cf66599730ae687686984782c47470e487970fb9db17b384fd7b",
-    "transaction": "2de5baec0a4f20668981cf87e13a9bb098ac23ac01002ee689ba1d03ed55d3e7"
+    "address": "CCBW6AXYMKHE3OOHCSJPKGOG4JDVKSCWD25SNTCLMTPZL3J4O2U3QXGV",
+    "wasm_hash": "be9ccf45411d86a42867237822362b5971fd22a2f73fc385c561489ab00beb61",
+    "transaction": "91c31263232a87c4d9f8a6197bcdbf1d7a0b6db781dc09b8ea0a4f864c46c02f"
   },
   "test_dollar": {
-    "address": "CDFNQXXZNJMPFEXUE4X6YFIIDHVUNQWWJR7YBUQ5PNTP4QXWMH5LFHFB",
+    "address": "CC3KQ2A4I6LTOEQXCSOF4OXXGBGCTJ3PABFA4FXVOTL5PWWMXUYZQKU6",
     "wasm_hash": "3dcecc11e79f616e210a9a18b3e6fad92a7117d9f525e74dc7e0ec2abe6d2000",
-    "transaction": "fd3933a9dbd2b0b7b3908b570a63a9397c902cd00afe3b575d2e3fc05ac4063b"
+    "transaction": "2ef1ace77258fbf4d1a18790b7ca6842fb91ea946143b6812b1bfefd2433c418"
   },
   "keys": [
     {
       "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
       "certificate": "copernicus-2023-05-16.der",
-      "transaction": "275b236381f09712fdd4fd12a510c34c5a1fb34a6b9b964e558d7b487c15c590"
+      "transaction": "fb552314c29666b74e341d15cd86b9f6ba91d338077dd2d37b5416398c7c1695"
     },
     {
       "key": "e42de0673172415bd4911940b576d2a92e09c3ee51082fe9c1de683dc8db26b6",
       "certificate": "copernicus-2024-07-09.der",
-      "transaction": "49c493baf3df5e0a45d67e63c84a43b212e2016ff5a36de54b16bc3bbb3a4a71"
+      "transaction": "c7adf7f3e5712f20874cd44a2f03ead77a9f9dce8f3d63d2ad28fa79fa56844c"
     },
     {
       "key": "4b736b4248936808d33ed0213f07c8bed7485757f3b968a1292313a074721e5a",
       "certificate": "copernicus-2024-12-30.der",
-      "transaction": "d25ebab8793bb827b4445a8ddf1bd31f9d24d5e77fb366f7c873aa2ccfb02b5a"
+      "transaction": "d2dd9c1f6ad013fe3739613ff10d9c50ba72a71150198d42c0451edec89efff2"
     },
     {
       "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
       "certificate": "copernicus-2025-12-19.der",
-      "transaction": "f7d4381caed30319b5ea1b334a7de546e96693542ab6a0ec1da6029c6c2e7e5a"
+      "transaction": "90b85cb27af3380a4c595b92d2c2ebf03c81b14c3e48f5b2f8347fe66b2a1608"
     },
     {
       "key": "ee2923d4c7727a7040012384224a3f615015ec1ccbff4566b32bebff06b0c00a",
       "certificate": "lets-encrypt-2026-11-27.der",
-      "transaction": "5c87524dabed96dfc8f1455b9741e7045582278253e27922a61b4e26df06d3d2"
+      "transaction": "997724c08b3ef6cabb6f1056cbe546a4ea7f854be2ec6c2b2213f2efdd8b475a"
     }
   ],
   "images": [
     {
       "day": "20190807",
       "product": "S2A_MSIL2A_20190807T143751_N0500_R096_T20LKP_20230702T001236",
-      "transaction": "3e173dadaac1ef6e73803e922518659d4e7694f7ec10ae633de5c460ffe5e3e5"
+      "transaction": "aa5e381ec318897309de4c976803e2f50e2cf70918a4e9c3b41e29da955f30a4"
     },
     {
       "day": "20201010",
       "product": "S2A_MSIL2A_20201010T143731_N0500_R096_T20LKP_20230412T201623",
-      "transaction": "b7354ac2a9f700949e99daf045b3fc591e8d4a8e60f418d3600f2d3da71ab91c"
+      "transaction": "2d5806687a97159c28b7e30a0b127b0c649e323f76193dcdf77c094f33d0bdee"
     },
     {
       "day": "20210717",
       "product": "S2A_MSIL2A_20210717T143731_N0500_R096_T20LKP_20230225T022617",
-      "transaction": "b919562afc8719c094f87b4f62aab2691f411b9200143f85644f6cd01f2336a8"
+      "transaction": "da324c85609f8f008794f0bb4a808284dbb287dfefd2d03c06a8ded7e2b2af64"
     },
     {
       "day": "20230722",
       "product": "S2B_MSIL2A_20230722T143729_N0509_R096_T20LKP_20230722T185154",
-      "transaction": "2eeb70f7b1a74475977b3e48d143016505448715c49c94809f17975d3dd94c01"
+      "transaction": "ae95db254b5a6c7860686485399990ae0d847059f941ace1abe60dd56c86510e"
     },
     {
       "day": "20240716",
       "product": "S2B_MSIL2A_20240716T143749_N0510_R096_T20LKP_20240716T184539",
-      "transaction": "70709423860032bc3a4b6c4cf2c6eb2ca5f730953c7b46b85add19627bac0ea4"
+      "transaction": "1b045f03bc1a071233144398b52d7e02527132bee8d1a4d6793030a95ed465b3"
     },
     {
       "day": "20250904",
       "product": "S2C_MSIL2A_20250904T143801_N0511_R096_T20LKP_20250904T200200",
-      "transaction": "61653aca24860baf876aff9bdec89a6f20da1a11df2f80c0f8f800606427f561"
+      "transaction": "5b903382a0110c0d59c1ae3a34032c5d3ca63d307c06f0a325ca9c832cf76a57"
     },
     {
       "day": "20260716",
       "product": "S2B_MSIL2A_20260716T143739_N0512_R096_T20LKP_20260716T181706",
-      "transaction": "e9128c46ca571328af2527d2a97dedc40f22018cb14d95e96548c5b152caefc1"
+      "transaction": "32249fbf68be813dfbca82801c4b35cd2e0f378f233ebd64fa1e6717e9c73f86"
     },
     {
       "day": "20260731",
       "product": "S2C_MSIL2A_20260731T143741_N0512_R096_T20LKP_20260731T174302",
-      "transaction": "73f83076353797a82a3dbed91290b915c89e95226565d1e71d0a60dc3b6d6a6e"
+      "transaction": "0dc8ff91a5624c48010d77272928e87fe15eb3cf2e86783e6e330d8f78417948"
     },
     {
       "day": "20260822",
       "product": "S2A_MSIL2A_20260822T143821_N0512_R096_T20LKP_20260823T020511",
-      "transaction": "476f15ae71f1526e05aef1b4696d06fd6db31796046208ca13b30404f5489e21"
+      "transaction": "0f3ce9651d599bc0b93948343b61ef5a86f420b8495b6bbab204538a4e486433"
     },
     {
       "day": "20260904",
       "product": "S2B_MSIL2A_20260904T143739_N0512_R096_T20LKP_20260904T181301",
-      "transaction": "16fe2f207a3d75fe841ca36fc6ff6020d6ff82d6a0cf4d88234379fa51c25395"
+      "transaction": "dba9fd1c30ad2ea8856b7355f1e7d421d006af618dbcfc2fd048bf2a1a35eb9c"
     },
     {
       "day": "20261004",
       "product": "S2B_MSIL2A_20261004T143739_N0513_R096_T20LKP_20261004T181302",
-      "transaction": "57a96bfdd374ba89dee43f5d2fb498a526be30c7cdb36b446a278d1b0793bcd5"
+      "transaction": "d7f81ead20eae6bcea5a6540c514af0f67701040833db67333e148e980890b02"
     }
   ],
   "references": [
@@ -112,7 +112,7 @@
         "20201010",
         "20210717"
       ],
-      "transaction": "0f0dc08d145b85bdc104d24aac8da16437c95aa2a6e979e34afc9151619026a9"
+      "transaction": "0c4278e812a0ffb198708229a046ae633d4981ab8907f7421222a4a58758dc3d"
     },
     {
       "parcel": "lost",
@@ -121,7 +121,7 @@
         "20201010",
         "20210717"
       ],
-      "transaction": "4637a8fd2e95bea032e839efd181a2d71fc1d7c9d86a3a09afeee861a33f5a26"
+      "transaction": "58738a3b19e81a929b4c2bf5570b6df6a1db66b82ea209d8a332659cefaa9f70"
     },
     {
       "parcel": "cut",
@@ -130,7 +130,7 @@
         "20210717",
         "20230722"
       ],
-      "transaction": "0f7ecd4fb4cebb29bb553c2dafde6261c72d4747b06aa2644b1f1f67770e083f"
+      "transaction": "f2137968c12cb9b6b88fa3a1cbb32e9bfc09f289795193d124b3e566254827a3"
     },
     {
       "parcel": "haze",
@@ -139,7 +139,7 @@
         "20201010",
         "20210717"
       ],
-      "transaction": "8cf0e546dc56fd937f0d5921ef2ec9fdef34cc160e8e9db0b800a0da79dc6c1b"
+      "transaction": "202a5edcef5c499b26283e705533baedea8fa8e7362eb9021e4ef518fda57aac"
     },
     {
       "parcel": "field",
@@ -148,14 +148,14 @@
         "20210717",
         "20240716"
       ],
-      "transaction": "f8d270eb1ac704723d2c0089ea07254c1423bbd2844fb9942dc428d5977d5fb3"
+      "transaction": "65dd109a5979953c8561aab3735b60e017a59b0f04c8dc666bb5fea7762656e2"
     }
   ],
-  "deployed_at": "2026-12-29T10:12:03.540Z",
+  "deployed_at": "2026-12-29T10:59:58.312Z",
   "stories": [
     {
       "parcel": "standing",
-      "agreement": "375bb6f90538f6e4c354f3a5da6b27b6c4ed821cc240d9600bcdb91211270be8",
+      "agreement": "3b247bd1ddf0c2d107c0f288548df71edf5e0df9aa5f744403cdb41655ce2295",
       "status": "Paid",
       "balances": {
         "neighbour": 0,
@@ -165,128 +165,128 @@
       "steps": [
         {
           "what": "mint play money",
-          "transaction": "1b02fdaaa1bb8960c8cf213c35929f40f369e2842a689935c94ae6ceaa93d101",
+          "transaction": "f4a3eefdd60dfa12025e210c44ff031769ce068400aa3ebc38ebc136f380e716",
           "fee": "0.05 XLM"
         },
         {
           "what": "lock the money, pay the advance",
-          "transaction": "20441e955b04ae3fb71ba18fa8c014b8b8c503ac145a4e813011dc2bf99e7a6b",
-          "fee": "0.55 XLM"
+          "transaction": "f72e75a8faa0d9ddcc9b1e7f3ba08ed4e088c382e24528fa06a1b420e8df60ff",
+          "fee": "0.54 XLM"
         },
         {
           "what": "village shows 20260822: 81/81",
-          "transaction": "a745e5b0ab7fd135f5be37a24ed0dbadf950dacf4be3bb504e073b22b0023015",
+          "transaction": "0d8ce2ff393199a8469d8d912c7c98852129f36f748740d6c5eb44ba30a88ca6",
           "fee": "0.08 XLM"
         },
         {
           "what": "settle",
-          "transaction": "e97c433b7a9ddac60bb8bf14df77dbf841fe2f67900fde36faab998d8c2509d6",
+          "transaction": "a542cf1e109b4bef6bd3e9817b63a9a05dbf200bb1c91f8389887b5ede097829",
           "fee": "0.00 XLM"
         }
       ]
     },
     {
       "parcel": "lost",
-      "agreement": "545fff9fa7768daa83c72beeb9809f577fd2197e46ed1fbef9e0a1223ed7a0e9",
+      "agreement": "1da0115d5c36b744d2f4979177a269b9c54cc261d1b3f53c602180c89b7f212c",
       "status": "Lost",
       "balances": {
         "fund": 1850,
-        "village": 200,
-        "neighbour": 50
+        "neighbour": 50,
+        "village": 200
       },
       "steps": [
         {
           "what": "mint play money",
-          "transaction": "1561b98966a098043c157ddd0531f85b1029438f54d7eab45fa0bb29ee235aa3",
+          "transaction": "b50c5376d0562eca8543e5084f63316bbe19110e58612f327382c1d214e04f9b",
           "fee": "0.05 XLM"
         },
         {
           "what": "lock the money, pay the advance",
-          "transaction": "0311b36e1ba1cbe4c42fd0a73a25db8de294f7ad02cd872e2330ca7d73dcb9f3",
-          "fee": "0.55 XLM"
+          "transaction": "dce49db4e1a2145b2598dfcb2d58c3da12b7aff166458721baa0245543f6b833",
+          "fee": "0.54 XLM"
         },
         {
           "what": "neighbour shows 20260822: 1/81",
-          "transaction": "c0bb25e456bc75bc247ee39530b8effa19e6cb04d1a4385e2ef5baf36b1acf5d",
+          "transaction": "d42ab255d81e14ba85c77f355e92862afb787321091f971de4f5732de66e9239",
           "fee": "0.09 XLM"
         },
         {
           "what": "settle",
-          "transaction": "511fb5909c30776651c030d276cd465853617b95a34869e51df660d454d83cb8",
-          "fee": "0.34 XLM"
+          "transaction": "7fa95eb2e64ed9afbb8a72e51afff18235f78f80238ec8b9ed61a05d7c2b1555",
+          "fee": "0.33 XLM"
         }
       ]
     },
     {
       "parcel": "cut",
-      "agreement": "d36099eeb497d2c823fb1e2b7223c73e97b30ab1236f5fefee01016fd9c58f2b",
+      "agreement": "a99fc928840a07927c43d7e36d203fe697dbf46a9c2f91b22b246278573726ca",
       "status": "Lost",
       "balances": {
-        "village": 200,
         "neighbour": 50,
+        "village": 200,
         "fund": 1850
       },
       "steps": [
         {
           "what": "mint play money",
-          "transaction": "db0b3e77ab8e17748d295b70b32d98ff3b64cbd0b3bbe3ce10bb739af937eae8",
+          "transaction": "35d7c5f2b8cd3911002ca1ab7516e11e529f10284c977118f58cae7008b5744a",
           "fee": "0.05 XLM"
         },
         {
           "what": "lock the money, pay the advance",
-          "transaction": "fafbcd12feb76b20adf6f0e454df2acd08768d9383811fa8299374e0fad7255c",
-          "fee": "0.58 XLM"
+          "transaction": "f1b789b495f0478d9e1873b0fc2610020b9ace9943ba8d7ba3874eb570826533",
+          "fee": "0.57 XLM"
         },
         {
           "what": "village shows 20250904: 78/78",
-          "transaction": "c2afb86985ad4bd7b76103baed47333ac7b6dcc886a6562fe2d5ea9fccd82257",
+          "transaction": "02ce7b4f668b7bd5e8d8eecae2dbccd92060028d7c2a448f2cbc774468461245",
           "fee": "0.08 XLM"
         },
         {
           "what": "neighbour shows 20260822: 6/78",
-          "transaction": "11241bd4afae041d74107ab98c17e4b88a3329deaf6bd1b105bcdbed609d0fab",
+          "transaction": "aa15b7058c2047d5fa01bd82578d089543aae597f024b2c0688ddf4d9c5252be",
           "fee": "0.09 XLM"
         },
         {
           "what": "settle",
-          "transaction": "7b1a35e28e84f4149cd1f36df1d234e068dfa6cf7935c2bb08ede88e7f51fb89",
-          "fee": "0.34 XLM"
+          "transaction": "6775fd23e5be3a2b0ba48d41e5e6bddbf25267e95bc5ddc2624014e38f788e92",
+          "fee": "0.33 XLM"
         }
       ]
     },
     {
       "parcel": "haze",
-      "agreement": "fd59b07e2f58f4db202b43b597c211052c1cc154a757634412ad5015864e2f61",
+      "agreement": "803f096d6b0e98ab3b3e8305f72514d82310d7268be5379f212aadee0647ff73",
       "status": "Paid",
       "balances": {
-        "neighbour": 0,
+        "village": 1000,
         "fund": 1100,
-        "village": 1000
+        "neighbour": 0
       },
       "steps": [
         {
           "what": "mint play money",
-          "transaction": "7f6198fe10b11ad3783921894d533cb20aeafa84ba14db97a2921a77fc3be1d2",
+          "transaction": "b8e13b22e15a0a140b5fc03f502b3ecd9be42ebd7e81d443e18d115679f577fe",
           "fee": "0.05 XLM"
         },
         {
           "what": "lock the money, pay the advance",
-          "transaction": "52774cd4020d418558d05ce1e0eff7855b44be7bcf9f6f63e1b66ce4c5cbe653",
-          "fee": "0.55 XLM"
+          "transaction": "ff3e33ceabe9f6d46e16746e51b62d7468082a45e28468979bced85bdf59c33d",
+          "fee": "0.54 XLM"
         },
         {
           "what": "neighbour shows 20260716: 32/81",
-          "transaction": "ee2ed84775c4984b115924d0e4df32c098bf236d2b6bb702a38ef93946d7f256",
+          "transaction": "e6d45a317511e2d70494f59b45549ee1f64d2c0a108873bf87712e29944ba393",
           "fee": "0.09 XLM"
         },
         {
           "what": "village shows 20260731: 81/81",
-          "transaction": "73de1ab92383d524a9aaebfd25f163b4d6b6b00df386967a22540e2c06a8d443",
+          "transaction": "70529691681e8a872384ccb53a24e0694edaefb2d288fcd1f36a3cd8e91f8261",
           "fee": "0.08 XLM"
         },
         {
           "what": "settle",
-          "transaction": "11b0e09361768309ff209ca7e2f48a5f7b14804ffd6e2ca82767e971b47b5774",
+          "transaction": "3a0a58ab6cb46872f3954df6d5e3b14eebd8d7e66745ac0446b72f0699ecfb50",
           "fee": "0.00 XLM"
         }
       ]
@@ -294,37 +294,37 @@
   ],
   "correction": {
     "parcel": "haze",
-    "agreement": "e69de43584c16ae397b7cd73efdbfab5ce51198abc22d7b8e3955908a1fca75a",
+    "agreement": "834a6c133f958c87bda12d7dff438f14aa2781f50c936f8f7fa72d3ed536000d",
     "status": "Lost",
     "balances": {
+      "neighbour": 50,
       "village": 200,
-      "fund": 1850,
-      "neighbour": 50
+      "fund": 1850
     },
     "steps": [
       {
         "what": "mint play money",
-        "transaction": "d99391e60af6aa2e764d0c0433501d84e6e87d7acdbd970172ce57ac0e2f666e",
-        "fee": "0.04 XLM"
+        "transaction": "819a66fe0eb689ae41d91647ede633d82c6a0b3dec08d64e514908f2dc837f82",
+        "fee": "0.03 XLM"
       },
       {
         "what": "lock the money, pay the advance",
-        "transaction": "b1c4f118c809219273a6a2c1463dc2b7c5333ecc72d5cffd505a4d06680a2575",
+        "transaction": "10861d4429ad0276860eb858efc377d9a04639fdaf50660675d7009c288d3a38",
         "fee": "0.54 XLM"
       },
       {
         "what": "neighbour shows 20260716: 32/81",
-        "transaction": "3bc33ea47069e81064f15f659123a20624ba566fb509beebdf03283995c5511c",
+        "transaction": "780612a72038e8d073d084d56e6b6e562883f2ed8afce3e24fe9500dc443e2e9",
         "fee": "0.09 XLM"
       },
       {
         "what": "settle",
-        "transaction": "7277c351162100b8c983ee9c17909135c02019a0b2e3f919f5cea0b6d762e9b2",
-        "fee": "0.19 XLM"
+        "transaction": "89ba1cd130bc02937a5bc81cdd280c3978fd593bb5448c32c021da0c2b8b9f5f",
+        "fee": "0.18 XLM"
       },
       {
         "what": "village corrects the loss with 20260731",
-        "transaction": "9ce07d2afd95a4557c1e772a49bf7b0b345c1910d8c340368c2715e5beafa272",
+        "transaction": "0b7b1352b81d5df5eb2da36ae0345f1e5acf1766a58ec2ae5f0442fc6dcbc5cf",
         "fee": "0.01 XLM"
       }
     ]
@@ -333,33 +333,33 @@
     {
       "what": "change one bit of the picture",
       "refusal": "ImageModified",
-      "transaction": "cbd7c80fd27c1984f28f087934e52474764728f6a5895aa1876c6c024e940c4a"
+      "transaction": "3768f4cb31dfd065679588fc9c710e07e7a31045c75cb26ab72d57ddefec3d3b"
     },
     {
       "what": "change one letter of the receipt",
       "refusal": "ReceiptModified",
-      "transaction": "3d09da32721996501b4c295489b331171d237a493fe64a2296920ab2c9bcd12e"
+      "transaction": "2225898857e4f832acf3ae51bf3de6d82ff9969ea29971e25f0a22af618a43ba"
     },
     {
       "what": "show another place",
       "refusal": "WrongImageTile",
-      "transaction": "bca72346269cea241d178ac7898bc67f8a3f3331a0506cb009fb1daa6675087b"
+      "transaction": "13875f3509c14115095105e214c56873542c298e569fbd9347c6bdc994a8f17b"
     },
     {
       "what": "show an old picture",
       "refusal": "OutsidePeriod",
-      "transaction": "1ff38e737afe0d4ebec56d994c30ec4e96046571355cc866357a84cba9c73c8a"
+      "transaction": "8701f4c80fb0882f63eff1aed81232afd8cde57c05390cb3a97b4cfecd0c87c2"
     },
     {
       "what": "show clouds",
       "refusal": "NoDecision",
-      "transaction": "63ea71d1e737b55bbadcec1ed18c2f8683bd44305e3f974eff65282360ccc240"
+      "transaction": "9932f4b3ccbfd312e16338f103ba64b01c674cf32724171aee2761ce1cac2c51"
     },
     {
       "what": "call a field a forest",
       "refusal": "NotAForest",
-      "transaction": "e17ba089b1c711b1c0ee8f9e21809533eed6d7c615379f594ce0db7f40c788b2"
+      "transaction": "f5cb2fcb7f39d147c1dd439345d855cb4e951025b13cb844d003db699fe5092d"
     }
   ],
-  "undecided": "612f0f18db0b851e5888d0ea300954294a68894a44033618b8641a36ad981da8"
+  "undecided": "cd8d8a0b55839d5e3045065e7a152b5430b9dd505be8eee8bb0a3f846d593fb9"
 }

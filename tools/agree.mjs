@@ -6,13 +6,14 @@
  *     [--answer-days 30] [--token C…] [--identity name]
  *
  * It looks for three clear pictures of different years where the land is a forest, has the contract
- * read them, then locks the money. The advance is a percentage. Without `--token`, the money is the
+ * read them, then locks the money. The contract wants one of them within 30 days of the date of
+ * `--to`, so that a loss can still be shown at the end. The advance is a percentage. Without `--token`, the money is the
  * play money of the demo. The account of this computer pays, or the `--identity` of stellar-cli.
  */
 import { Address } from "@stellar/stellar-sdk";
 import { isSameSeason } from "../sdk/copernicus.js";
 import { fromHex, toHex } from "../sdk/evidence.js";
-import { isMidSeason, middle } from "../sdk/place.js";
+import { hasLeaves, isMidSeason, middle } from "../sdk/place.js";
 import { search } from "./copernicus.mjs";
 import { look, openPicture, prepare } from "./pictures.mjs";
 import {
@@ -54,6 +55,15 @@ try {
   stop(`${village} is not a Stellar address`);
 }
 
+const { latitude } = middle(parcel);
+if (!hasLeaves(latitude, to)) {
+  const leaves = latitude > 0 ? "May to September" : "November to March";
+  stop(
+    `Trees can be bare on ${to}, and the contract could not tell a loss from the winter.\n` +
+      `End the period when they have leaves: ${leaves}.`,
+  );
+}
+
 const account = await openAccount();
 const deployment = readJson("deployments/testnet.json");
 const contracts = openContracts(deployment, await network(), account);
@@ -71,7 +81,10 @@ for (let year = Number(from.slice(0, 4)); year >= FIRST_YEAR; year--) {
   if (picture) references.push(picture);
 }
 if (references.length < REFERENCES) {
-  stop("\nThe contract needs three years with a clear picture of a forest. Try another place.");
+  stop(
+    "\nThe contract needs clear pictures of a forest from three years, one of them at most 30 days\n" +
+      `from the date of ${to}. Try another place, or another end.`,
+  );
 }
 
 const dates = references.map(({ day }) =>
@@ -120,15 +133,19 @@ Move the money:    npm run settle -- --agreement ${id}`);
 
 /**
  * The first clear picture of the year, among the least cloudy, on which the parcel is a forest. Each
- * reference opens a season during which a loss counts, so a new season comes first.
+ * reference opens a season during which a loss counts. The season of the last day comes first,
+ * because the contract asks for it, then the seasons that are not open yet.
  */
 async function bestPicture(year) {
+  const isOpen = (day) => references.some((known) => isSameSeason(day, known.day));
+  const isEnd = ({ day }) => isSameSeason(to, day);
+  const isLast = references.length === REFERENCES - 1;
   const images = await search(parcel, { date: String(year), clearest: true });
-  const { latitude } = middle(parcel);
   const good = images.filter(({ day }) => day < from && isMidSeason(latitude, day));
-  const isNew = ({ day, clouds }) =>
-    clouds < CLEAR && !references.some((known) => isSameSeason(day, known.day));
-  const order = [...good.filter(isNew), ...good.filter((image) => !isNew(image))];
+  const useful = isOpen(to) || !isLast ? good : good.filter(isEnd);
+  const isFirst = (image) =>
+    image.clouds < CLEAR && (isOpen(to) ? !isOpen(image.day) : isEnd(image));
+  const order = [...useful.filter(isFirst), ...useful.filter((image) => !isFirst(image))];
   for (const { product, day } of order.slice(0, TRIES)) {
     const picture = await openPicture(product, parcel).catch((error) => {
       console.log(`${day}  ${error.message}`);

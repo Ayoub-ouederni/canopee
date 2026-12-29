@@ -8,7 +8,7 @@
 //!   taken in the next 30 days, even after the period. Haze can hide a forest for a day, but no
 //!   forest grows back in a month. Without an answer in time, the money goes back;
 //! - bare trees in winter are not a loss: a picture without the forest only counts at the time of the
-//!   year when the reference pictures show its leaves;
+//!   year when the reference pictures show its leaves, and every period ends at such a time;
 //! - no clear picture at all: the money goes back too.
 //!
 //! There is no administrator, and the code cannot be replaced.
@@ -155,6 +155,10 @@ impl AgreementContract {
         keep_alive(&env);
         check(&terms, &config(&env))?;
         let baseline = land::baseline(&env, &terms.parcel, &terms.references, terms.first_day)?;
+        // Otherwise a forest cut after the last season would be paid: no picture could show it.
+        if !in_season(terms.last_day, &baseline.seen_on) {
+            return Err(AgreementError::EndsOutOfSeason);
+        }
 
         let id = env.crypto().sha256(&(terms.clone(), nonce).to_xdr(&env)).to_bytes();
         if Self::agreement(env.clone(), id.clone()).is_some() {
@@ -237,7 +241,7 @@ impl AgreementContract {
                 agreement.deadline = answer_until;
             }
         } else {
-            if !agreement.seen_on.iter().any(|reference| is_same_season(day, reference)) {
+            if !in_season(day, &agreement.seen_on) {
                 return Err(AgreementError::OutOfSeason);
             }
             if loss.is_some() {
@@ -437,14 +441,17 @@ fn answers(standing_day: u32, loss_day: u32) -> bool {
     }
 }
 
-/// Whether a day is at most [`SEASON_DAYS`] from the date of a reference, in any year.
-fn is_same_season(day: u32, reference: u32) -> bool {
-    let (year, date) = (day / 10_000, reference % 10_000);
-    // Most years have no 29 February.
-    let date = if date == 229 { 228 } else { date };
-    (year - 1..=year + 1).any(|year| match (date::days(day), date::days(year * 10_000 + date)) {
-        (Some(day), Some(same_date)) => day.abs_diff(same_date) <= SEASON_DAYS,
-        _ => false,
+/// Whether a day is at most [`SEASON_DAYS`] from the date of one of the references, in any year.
+fn in_season(day: u32, references: &Vec<u32>) -> bool {
+    let Some(number) = date::days(day) else { return false };
+    let year = day / 10_000;
+    references.iter().any(|reference| {
+        (year - 1..=year + 1).any(|year| {
+            // Most years have no 29 February: the day before stands for it.
+            let same_date = date::days(year * 10_000 + reference % 10_000);
+            let same_date = same_date.or(date::days(year * 10_000 + 228));
+            same_date.is_some_and(|same_date| number.abs_diff(same_date) <= SEASON_DAYS)
+        })
     })
 }
 

@@ -42,8 +42,11 @@ function daysBetween(first, second) {
  */
 export function isSameSeason(day, reference) {
   const year = Number(day.slice(0, 4));
-  const date = reference.slice(4).replace("0229", "0228");
-  return [year - 1, year, year + 1].some((year) => daysBetween(day, `${year}${date}`) <= 30);
+  // Most years have no 29 February: the day before stands for it.
+  const isLeap = (year) => daysAfter(`${year}0228`, 1).endsWith("0229");
+  const date = (year) =>
+    isLeap(year) ? reference.slice(4) : reference.slice(4).replace("0229", "0228");
+  return [year - 1, year, year + 1].some((year) => daysBetween(day, `${year}${date(year)}`) <= 30);
 }
 
 /** Copernicus signed no list of files for an image. */

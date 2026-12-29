@@ -118,7 +118,7 @@ impl World {
     fn terms(&self) -> Terms {
         let parcel = testkit::parcel(&self.env, (100, 200));
         let parcel = Parcel { width: 10, height: 10, ..parcel };
-        let days = [20200115, 20210315, 20220515, 20230715, 20240915, 20251115];
+        let days = [20200115, 20210316, 20220516, 20230716, 20240915, 20251115];
         Terms {
             payer: self.payer.clone(),
             beneficiary: self.village.clone(),
@@ -313,7 +313,45 @@ fn bare_trees_in_winter_are_not_a_loss() {
     }
 }
 
-/// Lost land can become a forest again: three later years prove it, as for any other land.
+/// A year with a 29 February has one more day between two seasons.
+#[test]
+fn a_season_can_turn_around_29_february() {
+    let world = world();
+    let mut terms = world.terms();
+    terms.references = world.references(&terms.parcel, &[20240229, 20250801, 20260802]);
+    (terms.first_day, terms.last_day) = (20280101, 20280330);
+    world.at(365 + 100);
+    let id = world.agreement.create(&terms, &0);
+    assert_eq!(world.show(&id, 20280129, 0), refusal(AgreementError::OutOfSeason));
+    assert_eq!(world.show(&id, 20280330, 0), Ok(false));
+    let id = world.agreement.create(&terms, &1);
+    assert_eq!(world.show(&id, 20280130, 0), Ok(false));
+}
+
+/// The community cannot wait for the end of the season, cut the forest, and still be paid.
+#[test]
+fn a_period_ends_when_a_loss_can_be_shown() {
+    let world = world();
+    let mut terms = world.terms();
+    terms.references = world.references(&terms.parcel, &[20240801, 20250715, 20260720]);
+    let mut try_until = |last_day| {
+        terms.last_day = last_day;
+        world.agreement.try_create(&terms, &0).map(Result::unwrap)
+    };
+    let too_late = Err(Ok(AgreementError::EndsOutOfSeason));
+    for last_day in [20270331, 20270614, 20270901, 20271231] {
+        assert_eq!(try_until(last_day), too_late, "{last_day}");
+    }
+    assert!(try_until(20270615).is_ok());
+    // Cut in the middle of the winter, shown on the last day.
+    let id = try_until(20270831).unwrap();
+    world.at(243);
+    assert_eq!(world.show(&id, 20270110, 100), Ok(true));
+    assert_eq!(world.show(&id, 20270301, 0), refusal(AgreementError::OutOfSeason));
+    assert_eq!(world.show(&id, 20270831, 0), Ok(false));
+}
+
+/// Lost land can become a forest again: three later pictures prove it, as for any other land.
 #[test]
 fn only_later_pictures_prove_that_lost_land_is_a_forest_again() {
     let world = world();
@@ -324,7 +362,7 @@ fn only_later_pictures_prove_that_lost_land_is_a_forest_again() {
     assert_eq!(world.agreement.settle(&id), Status::Lost);
 
     let mut terms = world.terms();
-    (terms.first_day, terms.last_day) = (20310101, 20311231);
+    (terms.first_day, terms.last_day) = (20310101, 20310731);
     let mut try_with = |days| {
         terms.references = world.references(&terms.parcel, days);
         world.agreement.try_create(&terms, &0).map(|_| ())

@@ -166,6 +166,8 @@ test("a loss only counts in the season of a reference", () => {
   assert.equal(isSameSeason("20270115", "20201215"), false);
   assert.equal(isSameSeason("20270330", "20240229"), true);
   assert.equal(isSameSeason("20270331", "20240229"), false);
+  assert.equal(isSameSeason("20280330", "20240229"), true);
+  assert.equal(isSameSeason("20280129", "20240229"), false);
 });
 
 test("bits and hexadecimal", () => {

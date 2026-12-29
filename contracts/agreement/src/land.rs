@@ -2,7 +2,7 @@
 //!
 //! These records are public facts read from signed pictures. Anyone can add them, and every agreement
 //! on the same land shares them. Only other pictures can correct a loss, never a person: one of the
-//! next 30 days, or three later years that show a forest again.
+//! next 30 days, or three later ones of different years, as for any other land.
 
 use crate::pixels::{is_forest, Pixels};
 use crate::types::{AgreementError, Loss, Picture};
