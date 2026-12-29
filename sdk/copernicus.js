@@ -31,7 +31,7 @@ export function daysAfter(day, count) {
 }
 
 /** Days between two dates, whatever their order. */
-function daysBetween(first, second) {
+export function daysBetween(first, second) {
   const time = (day) => Date.UTC(day.slice(0, 4), day.slice(4, 6) - 1, day.slice(6));
   return Math.abs(time(first) - time(second)) / 86_400_000;
 }
@@ -86,7 +86,7 @@ function at(latitude, longitude) {
 }
 
 /** The tile of an image, such as `20LKP`. */
-function tileOf(product) {
+export function tileOf(product) {
   return product.slice(39, 44);
 }
 
@@ -175,10 +175,14 @@ export function receiptUrl(product) {
   return `${TRACES}${product}.SAFE.zip`;
 }
 
-/** The receipt that Copernicus signed when it made an image, from the answer of its service. */
+/**
+ * The receipt that Copernicus signed when it made an image, from the answer of its service. There can
+ * be others: without the list of files, or with another order of the words.
+ */
 export function readTraces(traces, product) {
+  const list = /^\{"contents":\[\{"hash":"/;
   const trace = traces.find(
-    ({ event, signature }) => event === "CREATE" && signature.message.includes("_B8A_60m.jp2"),
+    ({ event, signature }) => event === "CREATE" && list.test(signature.message),
   );
   if (!trace) throw new NoReceipt(`Copernicus has no detailed receipt for ${product}`);
   const { message, signature, certificate } = trace.signature;

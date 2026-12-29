@@ -57,14 +57,14 @@ async function cached(file, download) {
   return fs.readFileSync(file);
 }
 
-async function json(url) {
+export async function json(url) {
   return JSON.parse((await bytes(url)).toString());
 }
 
-async function bytes(url) {
+export async function bytes(url, headers = {}) {
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+      const response = await fetch(url, { headers, signal: AbortSignal.timeout(120_000) });
       if (!response.ok) throw new Error(`${response.status} from ${new URL(url).host}`);
       return Buffer.from(await response.arrayBuffer());
     } catch (error) {

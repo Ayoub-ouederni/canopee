@@ -41,12 +41,15 @@ export class Prover {
     return hex(this.#run(2, pack));
   }
 
-  /** What the contract will see in a parcel: one object per pixel, row by row. */
+  /**
+   * What the contract will see in a parcel: one object per pixel, row by row. `index` tells how much
+   * the pixel looks like living forest, from 0 to 200, or 255 if the image has no data there.
+   */
   look(packs, parcel) {
     const values = toNumbers(this.#run(4, ...FILES.map((name) => packs[name]), numbers(parcel)));
     const pixel = (i) => ({
       clear: values[i] === 1,
-      forest: values[i + 1] === 1,
+      index: values[i + 1],
       near: values[i + 2],
       short: values[i + 3],
     });
@@ -84,6 +87,68 @@ export class Prover {
     const siblings = small.slice(at + dataLength, at + dataLength + siblingsLength);
     const tiles = [...toNumbers(this.#run(3, small, numbers(parcel)))];
     return { chunks, spans, data, siblings, header, tiles };
+  }
+
+  /** Hash of a block of a radar image, from its position in the file. */
+  hashBlock(index, block) {
+    return this.#run(9, [index], block);
+  }
+
+  /** Blocks of a radar image that every proof needs. The first one tells which. */
+  endBlocks({ chunks }, first) {
+    return [...toNumbers(this.#run(10, [chunks], first))];
+  }
+
+  /**
+   * Where a radar image shows a parcel: the window, and the first and last blocks that hold it.
+   *
+   * @param outline `{ chunks, hashes }`: see `RadarFile.outline`
+   * @param ends the blocks that `endBlocks` tells: `[[index, bytes]]`
+   */
+  radarWindow(outline, ends, parcel) {
+    const place = [letters(parcel.tile), numbers(parcel)];
+    const values = toNumbers(this.#run(11, ...outlined(outline, ends), ...place));
+    const [row, column, height, width, point, first, end] = values;
+    return { window: { row, column, height, width, point }, blocks: range(first, end) };
+  }
+
+  /**
+   * The pieces that prove some lines of the window, and the hash of the whole file:
+   * `{ root, pieces }`.
+   */
+  radarPieces(outline, blocks, parcel, firstLine, end) {
+    const place = [letters(parcel.tile), numbers(parcel)];
+    return unpack(this.#run(12, ...outlined(outline, blocks), ...place, [firstLine], [end]));
+  }
+
+  /**
+   * The pieces of a calibration file that the contract reads, where its numbers start, and the hash
+   * of the whole file: `{ root, pieces, at }`.
+   */
+  gains(calibration) {
+    const answer = this.#run(13, calibration);
+    const at = new DataView(answer.buffer).getUint32(0, true);
+    return { at, ...unpack(answer.slice(4)) };
+  }
+
+  /** What the contract will find: from where the radar sees a parcel, and the level of its pixels. */
+  radarLevels(outline, blocks, parcel, calibration) {
+    const place = [letters(parcel.tile), numbers(parcel)];
+    const answer = this.#run(14, ...outlined(outline, blocks), ...place, calibration);
+    return { view: new DataView(answer.buffer).getUint32(0, true), levels: answer.slice(4) };
+  }
+
+  /**
+   * How much a forest changed on the radar, in hundredths of square decibels, or nothing if these
+   * images cannot be compared.
+   *
+   * @param days of the three passes, then of the six references, as numbers `yyyymmdd`
+   * @param forest one boolean per pixel
+   * @param levels for each band, levels of the same nine images, as `radarLevels` gives them
+   */
+  radarChange(days, forest, levels) {
+    const answer = this.#run(15, days, Uint8Array.from(forest, Number), ...levels.flat());
+    return answer.length ? toNumbers(answer)[0] : undefined;
   }
 
   #run(operation, ...buffers) {
@@ -129,6 +194,33 @@ export function readReceipt(message) {
 
 function numbers({ column, row, width, height }) {
   return [column, row, width, height];
+}
+
+function range(start, end) {
+  return Array.from({ length: end - start }, (_, i) => start + i);
+}
+
+function letters(text) {
+  return new TextEncoder().encode(text);
+}
+
+/** An outline and some blocks, as the operations on radar images expect them. */
+function outlined({ chunks, hashes }, blocks) {
+  return [[chunks], hashes, blocks.map(([index]) => index), ...blocks.map(([, block]) => block)];
+}
+
+/** Pieces of a file, from the five buffers that prove them. */
+function unpack(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 0;
+  const next = () => {
+    const start = at + 4;
+    at = start + view.getUint32(at, true);
+    return bytes.slice(start, at);
+  };
+  const [root, chunks, spans, data, siblings] = [next(), next(), next(), next(), next()];
+  const pieces = { chunks: toNumbers(chunks)[0], spans, data, siblings };
+  return { root: hex(root), pieces };
 }
 
 function hex(bytes) {

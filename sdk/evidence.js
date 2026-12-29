@@ -32,6 +32,35 @@ export function buildEvidence(prover, image, parcel, recorded = false) {
   };
 }
 
+/**
+ * Evidence for some lines of one band of a radar image.
+ *
+ * @param image `{ product, key, message, signature, entries, bands }`: see `openRadar` in
+ *   `tools/radar.mjs`
+ * @param part `{ first_line, lines, image }`: one of the parts of this band
+ */
+export function buildRadarEvidence(image, band, part, recorded = false) {
+  const { product, key, message, signature, entries } = image;
+  const { window, gains, calibration } = image.bands[band];
+  return {
+    product,
+    key: fromHex(key),
+    origin: recorded
+      ? { tag: "Recorded", values: undefined }
+      : { tag: "Signed", values: [{ message, signature, entries }] },
+    band: { tag: band === "vh" ? "Vh" : "Vv", values: undefined },
+    window,
+    ...part,
+    calibration,
+    gains,
+  };
+}
+
+/** A picture as the contracts call it: its name and the key that signed it. */
+export function pictureOf({ product, key }) {
+  return { product, key: fromHex(key) };
+}
+
 /** Bytes of images and hashes in some evidence. The receipt adds up to 21 KB. */
 export function weigh(evidence) {
   const parts = FILES.map((name) => evidence[name]);
@@ -39,36 +68,76 @@ export function weigh(evidence) {
 }
 
 /**
- * Evidence that a contract will accept in one transaction. If the reader does not know the key of
- * the picture yet, or if everything does not fit in one transaction, this first teaches it to the
+ * Evidence that the reader will accept in one transaction. If it does not know the key of the
+ * picture yet, or if everything does not fit in one transaction, this first teaches it to the
  * reader. Anyone can do it: the reader checks signatures.
  *
+ * @param prover a loaded `Prover`
  * @param picture what `buildEvidence` needs, with its `product` and the `certificate` of its key
- * @param reader the contract that reads images
- * @param sender opens the same contract with an account that can pay, if there is something to send
+ * @param reader the contract that reads photos
+ * @param sender opens the same contracts with an account that can pay, if there is something to send
  * @param fetchIssuer downloads the certificate of the authority that issued the one of the picture
- * @param {(what: string, hash: string) => void} report is told about each transaction
+ * @param {(what: string, sent: { hash: string, fee: number }) => void} report is told about each
+ *   transaction
  */
 export async function prepare(prover, picture, parcel, reader, sender, fetchIssuer, report) {
-  const { product, certificate } = picture;
-  const key = fromHex(picture.key);
-  const [known, recorded] = await Promise.all([
-    reader.simulate("key", { id: key }),
-    reader.simulate("is_recorded", { product, key }),
-  ]);
-  if (!known.result) {
-    const { hash } = await addCertificate(await sender(), certificate, fetchIssuer);
-    report("New key of Copernicus added", hash);
-  }
-  const evidence = buildEvidence(prover, picture, parcel, recorded.result);
-  if (recorded.result || weigh(evidence) < HEAVY) return evidence;
+  await bringKey(picture, reader, sender, fetchIssuer, report);
+  const { result: recorded } = await reader.simulate("is_recorded", pictureOf(picture));
+  const evidence = buildEvidence(prover, picture, parcel, recorded);
+  if (recorded || weigh(evidence) < HEAVY) return evidence;
 
   // One pixel is enough to have the receipt checked.
   const pixel = { ...parcel, width: 1, height: 1 };
   const small = buildEvidence(prover, picture, pixel);
-  const { hash } = await (await sender()).send("observe", { evidence: small, parcel: pixel });
-  report("Receipt checked", hash);
+  const sent = await (await sender()).reader.send("read", { evidence: small, parcel: pixel });
+  report("Receipt checked", sent);
   return buildEvidence(prover, picture, parcel, true);
+}
+
+/**
+ * Has the contract read a photo of a parcel, unless someone already did in the last days. Anyone can
+ * do it. The contract then remembers what it saw for a month, and any agreement can use it. Takes
+ * the same as `prepare`.
+ */
+export async function bring(prover, picture, parcel, reader, sender, fetchIssuer, report) {
+  const land = [parcel];
+  const { result } = await reader.simulate("seen", { land, pictures: [pictureOf(picture)] });
+  if (result[0]) return;
+  const evidence = await prepare(prover, picture, parcel, reader, sender, fetchIssuer, report);
+  report("Photo read", await (await sender()).reader.send("read", { evidence, parcel }));
+}
+
+/**
+ * Has the contract read the two bands of a radar image of a parcel: at least one transaction each.
+ * What someone already read in the last days is not sent again.
+ *
+ * @param image what `buildRadarEvidence` needs, with the `certificate` of its key
+ * @param {{ reader, radar }} contracts the two readers: the first one knows the keys
+ */
+export async function bringRadar(image, parcel, contracts, sender, fetchIssuer, report) {
+  const { reader, radar } = contracts;
+  const picture = pictureOf(image);
+  for (const [band, { parts }] of Object.entries(image.bands)) {
+    const tag = band === "vh" ? "Vh" : "Vv";
+    const { result } = await radar.simulate("level", { parcel, picture, band: { tag } });
+    if (result) continue;
+    await bringKey(image, reader, sender, fetchIssuer, report);
+    let { result: recorded } = await radar.simulate("is_recorded", picture);
+    for (const part of parts) {
+      const evidence = buildRadarEvidence(image, band, part, recorded);
+      const sent = await (await sender()).radar.send("read", { evidence, parcel });
+      report(`Radar read, ${tag.toUpperCase()}`, sent);
+      recorded = true;
+    }
+  }
+}
+
+/** Teaches the key of a picture to the reader, if it is new. */
+async function bringKey({ key, certificate }, reader, sender, fetchIssuer, report) {
+  const { result } = await reader.simulate("key", { id: fromHex(key) });
+  if (result) return;
+  const sent = await addCertificate((await sender()).reader, certificate, fetchIssuer);
+  report("New key of Copernicus added", sent);
 }
 
 /** Identifier of a signing key in the reader: the SHA-256 of its modulus, in hexadecimal. */
@@ -93,7 +162,7 @@ export async function addCertificate(reader, certificate, fetchIssuer) {
   }
 }
 
-/** Reads the bits of an observation: one boolean per pixel, row by row. */
+/** Reads bits of the contracts: one boolean per pixel, row by row. */
 export function readBits(bytes, count) {
   return Array.from({ length: count }, (_, i) => ((bytes[i >> 3] >> (7 - (i & 7))) & 1) === 1);
 }

@@ -1,22 +1,31 @@
 /**
- * Deploys everything on the Stellar test network: the contracts, the keys of Copernicus, and the
- * reference pictures of the demo. Writes `deployments/testnet.json`.
+ * Deploys everything on the Stellar test network: the contracts and the keys of Copernicus. Then the
+ * contracts read the pictures of the demo. Writes `deployments/testnet.json`.
+ *
+ * With `--only agreement`, it only makes a new contract for agreements, that remembers no loss, and
+ * keeps the readers. The stories can then be played again.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { contract, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Keypair, Operation, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 import { toHex } from "../sdk/evidence.js";
-import { askFriendbot } from "../sdk/network.js";
+import { askFriendbot, deploy } from "../sdk/network.js";
 import { root } from "./copernicus.mjs";
+import { bring, bringRadar } from "./pictures.mjs";
 import {
   demo,
-  evidenceOf,
+  echoes,
+  echoOf,
   images,
   network,
   openAccount,
   openContracts,
   parcelOf,
+  photoOf,
+  placeOf,
+  option,
+  readJson,
   RPC_URLS,
   wasm,
   writeJson,
@@ -31,21 +40,30 @@ const WEBSITE = ["lets-encrypt-2026-11-27.der", "lets-encrypt-yr1.der"];
 const account = await openAccount();
 const options = await network();
 const server = new rpc.Server(options.rpcUrl);
-const signer = contract.basicNodeSigner(account, options.networkPassphrase);
 console.log(`Account ${account.publicKey()}`);
 
 const deployment = { network: "testnet", rpc: RPC_URLS, passphrase: options.networkPassphrase };
-deployment.reader = await deploy("reader", { admin: account.publicKey(), key_delay: KEY_DELAY });
-deployment.agreement = await deploy("agreement", {
-  reader: deployment.reader.address,
-  shortest_answer_time: SHORTEST_ANSWER_TIME,
-});
-deployment.test_dollar = await deploy("test_dollar", null);
+const agreement = async () =>
+  install("agreement", {
+    readers: { photos: deployment.reader.address, radar: deployment.radar.address },
+    shortest_answer_time: SHORTEST_ANSWER_TIME,
+  });
+if (option("only") === "agreement") {
+  Object.assign(deployment, readJson("deployments/testnet.json"));
+  deployment.agreement = await agreement();
+  writeJson("deployments/testnet.json", deployment);
+  process.exit();
+}
+
+deployment.reader = await install("reader", { admin: account.publicKey(), key_delay: KEY_DELAY });
+deployment.radar = await install("radar", { keys: deployment.reader.address });
+deployment.agreement = await agreement();
+deployment.test_dollar = await install("test_dollar", null);
 
 const { reader } = openContracts(deployment, options, account);
 
 deployment.keys = [];
-const signers = new Set(images.map((image) => image.certificate));
+const signers = new Set([...images, ...echoes].map((image) => image.certificate));
 // The website of the same Copernicus service already uses another authority. Its key may sign the
 // receipts one day: the reader accepts it too, through the certificate of an intermediate.
 for (const [file, issuer] of [...[...signers].map((file) => [file]), WEBSITE]) {
@@ -58,56 +76,38 @@ for (const [file, issuer] of [...[...signers].map((file) => [file]), WEBSITE]) {
   report(file, hash, fee);
 }
 
-// The reader checks each receipt once. Then three pictures fit in one transaction. Anyone can send
-// these transactions, so several accounts do it at the same time.
-deployment.images = await inParallel(images, async ({ day, product }, { reader }) => {
-  const parcel = parcelOf(demo.parcels[0]);
-  const sent = await reader.send("observe", { parcel, evidence: evidenceOf(day, parcel) });
-  report(`receipt of ${day}`, sent.hash, sent.fee);
-  return { day, product, transaction: sent.hash };
-});
-deployment.references = await inParallel(demo.parcels, async (place, { agreement }) => {
-  const parcel = parcelOf(place);
-  const evidence = place.references.map((day) => evidenceOf(day, parcel, true));
-  const { hash, fee } = await agreement.send("record", { parcel, evidence });
-  report(`references of ${place.id}`, hash, fee);
-  return { parcel: place.id, days: place.references, transaction: hash };
-});
+// Anyone can bring pictures to the readers, so several accounts do it at the same time.
+const photos = demo.parcels.flatMap((place) => place.references.map((day) => ({ place, day })));
+await inParallel(photos, ({ place, day }, contracts) =>
+  bring(photoOf(day, parcelOf(place)), contracts, () => contracts),
+);
+const radar = echoes.flatMap(({ product }) => demo.radar.parcels.map((id) => ({ product, id })));
+await inParallel(radar, ({ product, id }, contracts) =>
+  bringRadar(echoOf(product, placeOf(id)), contracts, () => contracts),
+);
 
 deployment.deployed_at = new Date().toISOString();
 writeJson("deployments/testnet.json", deployment);
 console.log("Written to deployments/testnet.json");
 
-/** Does a job for each item, three at a time, each time with a new account. */
+/** Does a job for each item, four at a time, each time with a new account. */
 async function inParallel(items, job) {
-  const results = [];
-  const queue = [...items.entries()];
+  const queue = [...items];
   const worker = async () => {
     const helper = Keypair.random();
     await askFriendbot(helper);
     const contracts = openContracts(deployment, options, helper);
-    for (let next; (next = queue.shift());) results[next[0]] = await job(next[1], contracts);
+    for (let next; (next = queue.shift());) await job(next, contracts);
   };
-  await Promise.all([worker(), worker(), worker()]);
-  return results;
+  await Promise.all([worker(), worker(), worker(), worker()]);
 }
 
-async function deploy(name, args) {
-  const upload = Operation.uploadContractWasm({ wasm: wasm[name] });
-  const uploaded = await submit(upload);
-  const wasmHash = crypto.createHash("sha256").update(wasm[name]).digest("hex");
-  const call = await contract.Client.deploy(args, {
-    ...options,
-    ...signer,
-    publicKey: account.publicKey(),
-    wasmHash,
-    format: "hex",
-  });
-  const sent = await call.signAndSend();
-  const address = sent.result.options.contractId;
-  const transaction = sent.sendTransactionResponse.hash;
-  report(`${name} ${address}`, transaction, uploaded.fee);
-  return { address, wasm_hash: wasmHash, transaction };
+async function install(name, args) {
+  const { fee } = await submit(Operation.uploadContractWasm({ wasm: wasm[name] }));
+  const wasm_hash = crypto.createHash("sha256").update(wasm[name]).digest("hex");
+  const { address, hash } = await deploy(options, wasm_hash, args, account);
+  report(`${name} ${address}`, hash, fee);
+  return { address, wasm_hash, transaction: hash };
 }
 
 async function submit(operation) {

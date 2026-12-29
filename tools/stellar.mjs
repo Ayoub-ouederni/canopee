@@ -3,11 +3,12 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
-import { buildEvidence, toHex } from "../sdk/evidence.js";
+import { toHex } from "../sdk/evidence.js";
 import { askFriendbot, Contract, findServer } from "../sdk/network.js";
 import { fit } from "../sdk/place.js";
 import { FILES } from "../sdk/prover.js";
-import { locate, prover, root } from "./copernicus.mjs";
+import { BANDS, unpackBand } from "../sdk/radar.js";
+import { locate, root } from "./copernicus.mjs";
 
 export const RPC_URLS = [
   "https://soroban-testnet.stellar.org",
@@ -15,21 +16,13 @@ export const RPC_URLS = [
 ];
 /** Tokens of Stellar count in ten-millionths. */
 export const UNIT = 10_000_000n;
-const STATUSES = {
-  0: "Waiting for a clear picture of the period",
-  1: "Standing: the village will be paid unless someone shows a loss",
-  2: "Alert: the money is frozen, a picture of the next 30 days can answer",
-  3: "Paid: the forest stood",
-  4: "Lost: the rest of the money went back",
-  5: "Refunded: nobody brought a clear picture",
-};
-
 export const demo = readJson("data/demo.json");
 export const images = readJson("data/images/index.json");
+export const echoes = readJson("data/radar/index.json");
 
 /** Contracts of the compiled files in `artifacts/`. */
 export const wasm = Object.fromEntries(
-  ["reader", "agreement", "test_dollar"].map((name) => [
+  ["reader", "radar", "agreement", "test_dollar"].map((name) => [
     name,
     fs.readFileSync(path.join(root, `artifacts/canopee_${name}.wasm`)),
   ]),
@@ -61,18 +54,24 @@ process.on("uncaughtException", (error) => {
   stop(error.reason ? `The contract refused: ${error.reason}` : error.message);
 });
 
-/** The parcel given on the command line, by coordinates or by position in a tile. */
-export async function chosenParcel() {
+/** The land given on the command line, by coordinates or by position in a tile. */
+export async function chosenLand() {
   const number = (name) => Number(option(name));
   const side = option("side") ? number("side") : 9;
-  const middle = option("tile")
+  const place = option("tile")
     ? { tile: option("tile"), column: number("column"), row: number("row") }
     : option("latitude") && (await locate(number("latitude"), number("longitude")));
-  if (!middle || [side, middle.column, middle.row].some(Number.isNaN)) return undefined;
-  if (option("tile")) return { ...middle, width: side, height: side };
-  const start = (at) => at - Math.floor(side / 2);
-  const around = { tile: middle.tile, column: start(middle.column), row: start(middle.row) };
-  return fit({ ...around, width: side, height: side });
+  if (!place || [side, place.column, place.row].some(Number.isNaN)) return undefined;
+  const { tile, column, row } = place;
+  // Coordinates are the middle of the land, but a position in a tile is its first corner.
+  const start = (at) => (option("tile") ? at : at - Math.floor(side / 2));
+  return { tile, column: start(column), row: start(row), width: side, height: side };
+}
+
+/** Same for a single parcel, moved by a few pixels if the contract could not read it there. */
+export async function chosenParcel() {
+  const land = await chosenLand();
+  return land && (option("tile") ? land : fit(land));
 }
 
 /** An agreement as the network knows it. */
@@ -81,27 +80,54 @@ export async function agreementOf({ agreement }, id) {
   return result ?? stop("There is no such agreement");
 }
 
+/**
+ * What is known of some parcels of an agreement: `[{ parcel, index, plot, report }]`.
+ *
+ * @param first number of the first of these parcels in the agreement
+ */
+export async function plotsOf({ agreement }, id, land, first = 0) {
+  const read = async (parcel, at) => {
+    const index = first + at;
+    const args = { id, plot: index };
+    const [plot, report] = await Promise.all([
+      agreement.simulate("plot", args),
+      agreement.simulate("report", args),
+    ]);
+    return { parcel, index, plot: plot.result, report: report.result };
+  };
+  return Promise.all(land.map(read));
+}
+
 /** Prints where an agreement is. */
 export async function describe(contracts, id) {
-  const { agreement } = contracts;
-  const { terms, status, verdicts } = await agreementOf(contracts, id);
+  const { terms, forest } = await agreementOf(contracts, id);
   const money = (units) => (Number(units) / Number(UNIT)).toLocaleString("en");
-  const { tile, column, row, width, height } = terms.parcel;
+  const { tile } = terms.land[0];
+  const hectares = Math.round(forest.reduce((sum, count) => sum + count, 0) * 0.36);
   console.log(`Agreement ${toHex(id)}
-Land      tile ${tile}, column ${column}, row ${row}, ${width} x ${height} pixels
-Period    ${terms.first_day} to ${terms.last_day}
-Money     ${money(terms.amount)}, of which ${terms.advance_bps / 100} % in advance, and ${money(terms.bounty)} for a proof of loss
-Status    ${STATUSES[status]}`);
-  for (const { acquired_on, forest, expected, is_standing } of verdicts) {
-    console.log(
-      `Picture   ${acquired_on}: ${forest}/${expected}, ${is_standing ? "standing" : "lost"}`,
-    );
+Land      ${hectares.toLocaleString("en")} hectares of forest in tile ${tile}, ${terms.land.length} parcels
+Period    ${terms.first_day} to ${terms.last_day}, with ${terms.radar ? "photos and radar" : "photos only"}
+Money     ${money(terms.amount)}, of which ${terms.advance_bps / 100} % in advance, and ${money(terms.bounty)} for a proof of loss`);
+  for (const { parcel, index, plot, report } of await plotsOf(contracts, id, terms.land)) {
+    const { kept, lost, unseen } = report.outcome;
+    const total = kept + lost + unseen;
+    const share = (count) => `${Math.round((100 * count) / total)} %`;
+    const place = `column ${parcel.column}, row ${parcel.row}`;
+    const state = plot.settled
+      ? "settled"
+      : `settles from ${new Date(Number(report.settles_at) * 1000).toISOString()} if nothing new happens`;
+    console.log(`Parcel ${index}  ${place}: ${share(kept)} standing, ${share(lost)} lost, ${share(unseen)} not seen
+          ${state}`);
+    for (const { day, still, gone } of plot.sights) {
+      console.log(`          photo ${day}: ${ones(still)} pixels standing, ${ones(gone)} gone`);
+    }
+    for (const day of plot.stood) console.log(`          radar ${day}: the whole parcel stands`);
   }
-  if (status > 2) return;
-  const { result: end } = await agreement.simulate("takes_effect", { id });
-  console.log(
-    `Settles   from ${new Date(Number(end) * 1000).toISOString()} if nothing new happens`,
-  );
+}
+
+/** How many bits are set. */
+function ones(bytes) {
+  return bytes.reduce((sum, byte) => sum + byte.toString(2).replaceAll("0", "").length, 0);
 }
 
 /**
@@ -133,20 +159,42 @@ export async function network() {
 export function openContracts(deployment, options, keypair) {
   const open = (name, others) =>
     new Contract(wasm[name], { ...options, contractId: deployment[name].address }, keypair, others);
-  const reader = open("reader");
-  const test_dollar = open("test_dollar");
-  return { reader, test_dollar, agreement: open("agreement", [reader, test_dollar]) };
+  const [reader, test_dollar] = [open("reader"), open("test_dollar")];
+  const radar = open("radar", [reader]);
+  return { reader, radar, test_dollar, agreement: open("agreement", [radar, test_dollar]) };
 }
 
-export function parcelOf({ column, row, width, height }) {
-  return { tile: demo.tile, column, row, width, height };
+/** A place of the demo, by its name. */
+export function placeOf(id) {
+  return demo.parcels.find((place) => place.id === id);
 }
 
-/** Evidence for a parcel on a day, from the committed images. */
-export function evidenceOf(day, parcel, recorded = false) {
+export function parcelOf({ area, column, row, width, height }) {
+  const { tile } = demo.areas.find(({ name }) => name === area);
+  return { tile, column, row, width, height };
+}
+
+/** A photo of the demo, from the committed files: what `bring` needs. */
+export function photoOf(day, parcel) {
   const image = images.find((image) => image.day === String(day));
-  const read = (name) => fs.readFileSync(path.join(root, "data/images", image.day, name));
-  const packs = Object.fromEntries(FILES.map((name) => [name, read(`${name}.pack`)]));
-  const signed = { message: read("receipt.txt"), signature: read("receipt.sig") };
-  return buildEvidence(prover, { ...image, ...signed, packs }, parcel, recorded);
+  const packs = FILES.map((name) => [name, readData("images", image, `${name}.pack`)]);
+  return { ...signed("images", image), packs: Object.fromEntries(packs), parcel };
+}
+
+/** A radar image of the demo, from the committed files: what `bringRadar` needs. */
+export function echoOf(product, place) {
+  const image = echoes.find((image) => image.product === product);
+  const band = (name) => unpackBand(readData("radar", image, `${place.id}-${name}.pack`));
+  const bands = Object.fromEntries(BANDS.map((name) => [name, band(name)]));
+  return { ...signed("radar", image), bands, parcel: parcelOf(place) };
+}
+
+function signed(kind, image) {
+  const certificate = fs.readFileSync(path.join(root, "data/certificates", image.certificate));
+  const message = readData(kind, image, "receipt.txt");
+  return { ...image, certificate, message, signature: readData(kind, image, "receipt.sig") };
+}
+
+function readData(kind, { day }, name) {
+  return new Uint8Array(fs.readFileSync(path.join(root, "data", kind, day, name)));
 }

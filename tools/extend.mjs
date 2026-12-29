@@ -20,7 +20,7 @@ const account = await openAccount();
 const { rpcUrl, networkPassphrase } = await network();
 const server = new rpc.Server(rpcUrl);
 
-const names = ["reader", "agreement", "test_dollar"];
+const names = ["reader", "radar", "agreement", "test_dollar"];
 const code = names.map((name) =>
   xdr.LedgerKey.contractCode(
     new xdr.LedgerKeyContractCode({ hash: Buffer.from(deployment[name].wasm_hash, "hex") }),

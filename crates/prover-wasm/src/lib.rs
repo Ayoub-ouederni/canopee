@@ -118,12 +118,12 @@ fn answer(operation: u32, message: &[u8]) -> Result<Vec<u8>> {
             let (outline, blocks) = (input.outline()?, input.blocks()?);
             let (_, plan) = input.plan(&outline, &blocks)?;
             let (start, end) = (input.number()?, input.number()?);
-            plan.pieces(&outline, &blocks, start..end).map(pack)
+            plan.pieces(&outline, &blocks, start..end).and_then(pack)
         }
         // Radar: where the calibration file gives its numbers, and the pieces that prove them.
         13 => {
             let (at, pieces) = radar::gains(input.bytes()?)?;
-            Ok([at.to_le_bytes().to_vec(), pack(pieces)].concat())
+            Ok([at.to_le_bytes().to_vec(), pack(pieces)?].concat())
         }
         // Radar: the view and the levels of a parcel, as the contract will find them.
         14 => {
@@ -194,14 +194,16 @@ fn to_message(numbers: impl IntoIterator<Item = u32>) -> Vec<u8> {
     numbers.into_iter().flat_map(u32::to_le_bytes).collect()
 }
 
-/// Pieces of a file as four buffers: the number of its chunks, spans as the contract wants them,
-/// data and hashes.
-fn pack(pieces: Pieces) -> Vec<u8> {
+/// Pieces of a file as five buffers: its hash, the number of its chunks, spans as the contract wants
+/// them, data and hashes.
+fn pack(pieces: Pieces) -> Result<Vec<u8>> {
+    let root = pieces.root()?;
     let spans = pieces.spans.iter().flat_map(|span| [span.start, span.end]);
     let spans: Vec<u8> = spans.flat_map(u32::to_be_bytes).collect();
-    let parts = [pieces.chunks.to_le_bytes().to_vec(), spans, pieces.data, pieces.siblings];
+    let chunks = pieces.chunks.to_le_bytes().to_vec();
+    let parts = [root.to_vec(), chunks, spans, pieces.data, pieces.siblings];
     let with_length = |part: Vec<u8>| [(part.len() as u32).to_le_bytes().to_vec(), part].concat();
-    parts.into_iter().flat_map(with_length).collect()
+    Ok(parts.into_iter().flat_map(with_length).collect())
 }
 
 fn cut(pack: &Pack, parcels: &[Parcel]) -> Result<Pack> {

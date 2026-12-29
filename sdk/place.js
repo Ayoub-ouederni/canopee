@@ -6,6 +6,10 @@ const SQUARE = 100_000;
 /** Pixels on each side of an image. */
 export const IMAGE = 1830;
 const TILES = [192, 256];
+/** Heights of the ground, from the public model of Copernicus. No account needed. */
+const ELEVATION = "https://api.open-meteo.com/v1/elevation";
+/** Angle between the radar and the vertical where it is the smallest: that is the worst for hills. */
+const LOOK = (29 * Math.PI) / 180;
 const BANDS = "CDEFGHJKLMNPQRSTUVWX";
 const COLUMNS = ["STUVWXYZ", "ABCDEFGH", "JKLMNPQR"];
 const ROWS = "ABCDEFGHJKLMNPQRSTUV";
@@ -88,6 +92,55 @@ export function fit(parcel) {
   };
   const { width, height } = parcel;
   return { ...parcel, column: move(parcel.column, width), row: move(parcel.row, height) };
+}
+
+/** The contract reads at most this number of pixels on each side of a parcel. */
+export const LARGEST = 24;
+
+/** Cuts a piece of land into parcels that the contract can read. */
+export function split(land) {
+  const cut = (start, length) => {
+    const end = start + length;
+    const edges = new Set([start, end]);
+    for (const tile of TILES) {
+      for (let at = Math.ceil(start / tile) * tile; at < end; at += tile) edges.add(at);
+    }
+    const sorted = [...edges].sort((a, b) => a - b);
+    return sorted.slice(1).flatMap((stop, i) => {
+      const from = sorted[i];
+      const count = Math.ceil((stop - from) / LARGEST);
+      const place = (part) => from + Math.round((part * (stop - from)) / count);
+      return Array.from({ length: count }, (_, part) => [place(part), place(part + 1)]);
+    });
+  };
+  const columns = cut(land.column, land.width);
+  return cut(land.row, land.height).flatMap(([row, bottom]) =>
+    columns.map(([column, right]) => ({
+      tile: land.tile,
+      column,
+      row,
+      width: right - column,
+      height: bottom - row,
+    })),
+  );
+}
+
+/**
+ * How far aside the radar may place some land, in metres, at the most. It looks from the side, so it takes the top
+ * of a hill for a place closer to the satellite. Photos do not have this problem.
+ *
+ * @param json downloads an address and reads it as JSON
+ */
+export async function radarShift(land, json) {
+  const { latitude, longitude } = middle(land);
+  const steps = [-0.08, -0.04, 0, 0.04, 0.08];
+  const places = steps.flatMap((north) =>
+    steps.map((east) => [latitude + north, longitude + east]),
+  );
+  const query = { latitude: places.map(([at]) => at.toFixed(4)) };
+  query.longitude = places.map(([, at]) => at.toFixed(4));
+  const { elevation } = await json(`${ELEVATION}?${new URLSearchParams(query)}`);
+  return Math.round((Math.max(...elevation) - Math.min(...elevation)) / Math.tan(LOOK));
 }
 
 /**

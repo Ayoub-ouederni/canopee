@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-for name in reader agreement test-dollar; do
+for name in reader radar agreement test-dollar; do
   stellar contract build --package "canopee-$name" --out-dir artifacts
 done
 cargo build --release --package canopee-prover-wasm --target wasm32-unknown-unknown
@@ -13,7 +13,7 @@ cp target/wasm32-unknown-unknown/release/canopee_prover_wasm.wasm sdk/prover.was
 address() { # address of a contract in the deployment file
   node -p "JSON.parse(fs.readFileSync('deployments/testnet.json')).$1.address"
 }
-for name in reader agreement test_dollar; do
+for name in reader radar agreement test_dollar; do
   here=$(openssl dgst -sha256 -r "artifacts/canopee_$name.wasm" | cut -d' ' -f1)
   there=$(stellar contract info hash --quiet --network testnet --id "$(address "$name")") || there="?"
   if [ "$here" = "$there" ]; then

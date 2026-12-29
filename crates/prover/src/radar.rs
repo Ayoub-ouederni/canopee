@@ -254,8 +254,12 @@ impl Plan {
         (bytes.start / BLOCK) as u32..bytes.end.div_ceil(BLOCK) as u32
     }
 
-    /// The pieces that prove some lines.
+    /// The pieces that prove some lines of the window.
     pub fn pieces(&self, outline: &Outline, blocks: &Blocks, rows: Range<u32>) -> Result<Pieces> {
+        let bottom = self.window.row + self.window.height;
+        if rows.is_empty() || rows.start < self.window.row || rows.end > bottom {
+            return Err(Error::InvalidParcel);
+        }
         let positions = self.lines + 4 * rows.start as usize..self.lines + 4 * rows.end as usize;
         let lines = rows.map(|row| self.bytes_of(row..row + 1));
         let common = self.common.iter().cloned().chain([positions]);

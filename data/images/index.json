@@ -18,8 +18,20 @@
     "certificate": "copernicus-2023-05-16.der"
   },
   {
+    "day": "20210811",
+    "product": "S2A_MSIL2A_20210811T135121_N0500_R024_T22MDB_20230118T203218",
+    "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+    "certificate": "copernicus-2023-05-16.der"
+  },
+  {
     "day": "20230722",
     "product": "S2B_MSIL2A_20230722T143729_N0509_R096_T20LKP_20230722T185154",
+    "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+    "certificate": "copernicus-2023-05-16.der"
+  },
+  {
+    "day": "20230930",
+    "product": "S2A_MSIL2A_20230930T134711_N0509_R024_T22MDB_20230930T194059",
     "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
     "certificate": "copernicus-2023-05-16.der"
   },
@@ -30,10 +42,34 @@
     "certificate": "copernicus-2024-07-09.der"
   },
   {
+    "day": "20240825",
+    "product": "S2A_MSIL2A_20240825T134701_N0511_R024_T22MDB_20240825T205950",
+    "key": "e42de0673172415bd4911940b576d2a92e09c3ee51082fe9c1de683dc8db26b6",
+    "certificate": "copernicus-2024-07-09.der"
+  },
+  {
+    "day": "20250812",
+    "product": "S2A_MSIL2A_20250812T135131_N0511_R024_T22MDB_20250812T184613",
+    "key": "4b736b4248936808d33ed0213f07c8bed7485757f3b968a1292313a074721e5a",
+    "certificate": "copernicus-2024-12-30.der"
+  },
+  {
     "day": "20250904",
     "product": "S2C_MSIL2A_20250904T143801_N0511_R096_T20LKP_20250904T200200",
     "key": "4b736b4248936808d33ed0213f07c8bed7485757f3b968a1292313a074721e5a",
     "certificate": "copernicus-2024-12-30.der"
+  },
+  {
+    "day": "20260117",
+    "product": "S2C_MSIL2A_20260117T134701_N0511_R024_T22MDB_20260117T154509",
+    "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+    "certificate": "copernicus-2025-12-19.der"
+  },
+  {
+    "day": "20260427",
+    "product": "S2C_MSIL2A_20260427T135111_N0512_R024_T22MDB_20260427T170209",
+    "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+    "certificate": "copernicus-2025-12-19.der"
   },
   {
     "day": "20260716",

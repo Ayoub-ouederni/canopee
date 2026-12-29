@@ -63,6 +63,30 @@ export async function findServer(urls) {
   throw new Error("The Stellar test network does not answer");
 }
 
+/**
+ * Makes a new contract with a code that is already on the network.
+ *
+ * @param options `{ rpcUrl, networkPassphrase }`
+ * @param wasmHash the hash of the code, in hexadecimal
+ * @param args what its constructor needs
+ * @param keypair account that pays
+ */
+export async function deploy(options, wasmHash, args, keypair) {
+  const { rpcUrl, networkPassphrase } = options;
+  const call = await retry(() =>
+    contract.Client.deploy(args, {
+      rpcUrl,
+      networkPassphrase,
+      ...contract.basicNodeSigner(keypair, networkPassphrase),
+      publicKey: keypair.publicKey(),
+      wasmHash,
+      format: "hex",
+    }),
+  );
+  const { result, sendTransactionResponse } = await call.signAndSend();
+  return { address: result.options.contractId, hash: sendTransactionResponse.hash };
+}
+
 export class Contract {
   /**
    * @param wasm the compiled contract: it describes its own functions and types
@@ -87,7 +111,11 @@ export class Contract {
   }
 
   /** Asks the network what a call would do, without sending it. */
-  async simulate(method, args = {}) {
+  simulate(method, args = {}) {
+    return retry(() => this.#simulate(method, args), 5);
+  }
+
+  async #simulate(method, args) {
     const call = await this.client[method](args, { simulate: false });
     await call.simulate({ restore: false });
     if (rpc.Api.isSimulationError(call.simulation)) throw this.#explain(call.simulation.error);
@@ -98,7 +126,7 @@ export class Contract {
   /** Sends a transaction and waits for its result. */
   async send(method, args = {}) {
     const { result, hash } = await retry(async () => {
-      const { result, call } = await this.simulate(method, args);
+      const { result, call } = await this.#simulate(method, args);
       return { result, hash: await this.#submit(call.built) };
     });
     const sent = await this.#wait(hash);

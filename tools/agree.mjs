@@ -3,21 +3,29 @@
  *
  *   npm run agree -- --latitude -10.612 --longitude -64.837 --village G… \
  *     --from 20270101 --to 20271231 --amount 1000 [--advance 20] [--bounty 50] [--side 9] \
- *     [--answer-days 30] [--token C…] [--identity name]
+ *     [--answer-days 30] [--evergreen] [--radar] [--token C…] [--identity name]
  *
- * It looks for three clear pictures of different years where the land is a forest, has the contract
- * read them, then locks the money. The contract wants one of them within 30 days of the date of
- * `--to`, so that a loss can still be shown at the end. The advance is a percentage. Without `--token`, the money is the
- * play money of the demo. The account of this computer pays, or the `--identity` of stellar-cli.
+ * `--side` is the width of the land, in pixels of 60 m: a large one is cut into several parcels, and
+ * those that are not a forest are left out. One agreement covers up to 10,000 hectares.
+ *
+ * The command looks for three clear photos of different years where the land is a forest, has the
+ * contract read them, then locks the money. If the trees lose their leaves in some months, the
+ * contract wants one of these photos within 30 days of the date of `--to`, so that a loss can still
+ * be shown at the end. `--evergreen` says that they never do, and then a loss counts all year long.
+ * `--radar` lets the radar prove that the forest stands when clouds hide it.
+ *
+ * The advance is a percentage. Without `--token`, the money is the play money of the demo. The
+ * account of this computer pays, or the `--identity` of stellar-cli.
  */
 import { Address } from "@stellar/stellar-sdk";
-import { isSameSeason } from "../sdk/copernicus.js";
-import { fromHex, toHex } from "../sdk/evidence.js";
-import { hasLeaves, isMidSeason, middle } from "../sdk/place.js";
-import { search } from "./copernicus.mjs";
-import { look, openPicture, prepare } from "./pictures.mjs";
+import { daysBetween, isSameSeason } from "../sdk/copernicus.js";
+import { pictureOf, toHex } from "../sdk/evidence.js";
+import { hasLeaves, isMidSeason, middle, radarShift, split } from "../sdk/place.js";
+import { FOREST, usualOf } from "../sdk/rule.js";
+import { json, prover, search } from "./copernicus.mjs";
+import { bring, cutPhoto, openPhoto } from "./pictures.mjs";
 import {
-  chosenParcel,
+  chosenLand,
   describe,
   network,
   openAccount,
@@ -31,19 +39,27 @@ import {
 const REFERENCES = 3;
 /** The first full year of images. */
 const FIRST_YEAR = 2017;
-/** Complete images to try in a year before giving up on it. Each one weighs about 10 MB. */
+/** The latest reference is at most this number of days older than the period. */
+const FRESH = 400;
+/** Complete photos to try in a year before giving up on it. Each one weighs about 10 MB. */
 const TRIES = 4;
-/** Share of clouds over the whole image, in percent, under which the land is often visible. */
+/** Share of clouds over the whole photo, in percent, under which the land is often visible. */
 const CLEAR = 20;
+/** Largest number of parcels of an agreement. */
+const PARCELS = 50;
+/** Above this distance, in metres, the radar looks at another piece of forest than the photos. */
+const ASIDE = 180;
 const DAY = 86_400n;
 
-const parcel = await chosenParcel();
+const evergreen = process.argv.includes("--evergreen");
+const radar = process.argv.includes("--radar");
+const land = await chosenLand();
 const village = option("village");
 const [from, to] = [option("from"), option("to")];
 const number = (name, usual) => Number(option(name) ?? usual);
 const [amount, advance, bounty] = [number("amount"), number("advance", 20), number("bounty", 0)];
 const numbers = [amount, advance, bounty, number("answer-days", 30)];
-if (!parcel || !village || !/^\d{8}$/.test(from) || !/^\d{8}$/.test(to) || numbers.some(isNaN)) {
+if (!land || !village || !/^\d{8}$/.test(from) || !/^\d{8}$/.test(to) || numbers.some(isNaN)) {
   stop(
     "Usage: npm run agree -- --latitude -10.612 --longitude -64.837 --village G… \\\n" +
       "  --from 20270101 --to 20271231 --amount 1000",
@@ -55,54 +71,72 @@ try {
   stop(`${village} is not a Stellar address`);
 }
 
-const { latitude } = middle(parcel);
-if (!hasLeaves(latitude, to)) {
+const { latitude } = middle(land);
+if (!evergreen && !hasLeaves(latitude, to)) {
   const leaves = latitude > 0 ? "May to September" : "November to March";
   stop(
     `Trees can be bare on ${to}, and the contract could not tell a loss from the winter.\n` +
       `End the period when they have leaves: ${leaves}.`,
   );
 }
+const parcels = split(land);
+if (parcels.length > PARCELS)
+  stop(`This land needs ${parcels.length} parcels, more than ${PARCELS}`);
+if (radar) {
+  const shift = await radarShift(land, json);
+  console.log(`On the radar, the hills around may move this land by ${shift} m at most.`);
+  if (shift > ASIDE) stop("That is too much: leave out --radar, or choose flatter land.");
+}
 
 const account = await openAccount();
 const deployment = readJson("deployments/testnet.json");
 const contracts = openContracts(deployment, await network(), account);
 const { agreement, test_dollar } = contracts;
-const { width, height } = parcel;
 console.log(
-  `Parcel of ${width} x ${height} pixels (${Math.round(width * height * 0.36)} hectares) in tile ${parcel.tile}, column ${parcel.column}, row ${parcel.row}`,
+  `Land of ${land.width} x ${land.height} pixels (${hectares([land])} hectares) in tile ${land.tile}, column ${land.column}, row ${land.row}`,
 );
 
-console.log("\nLooking for clear pictures of the forest, one per year:");
+console.log("\nLooking for clear photos of the forest, one per year:");
 const references = [];
 for (let year = Number(from.slice(0, 4)); year >= FIRST_YEAR; year--) {
   if (references.length === REFERENCES) break;
-  const picture = await bestPicture(year);
-  if (picture) references.push(picture);
+  const photo = await bestPhoto(year);
+  if (photo) references.push(photo);
 }
 if (references.length < REFERENCES) {
   stop(
-    "\nThe contract needs clear pictures of a forest from three years, one of them at most 30 days\n" +
-      `from the date of ${to}. Try another place, or another end.`,
+    "\nThe contract needs clear photos of a forest from three years, the latest at most\n" +
+      `${FRESH} days before ${from}` +
+      (evergreen ? "" : `, and one at most 30 days from the date of ${to}`) +
+      ". Try another place, or other dates.",
   );
 }
 
-const dates = references.map(({ day }) =>
-  new Date(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    timeZone: "UTC",
-  }),
-);
+// Each parcel must be a forest on all three photos.
+const forests = parcels.filter((parcel) => {
+  const usual = usualOf(references.map((photo) => look(photo, parcel)));
+  return usual.filter(Boolean).length >= 0.9 * usual.length;
+});
+if (forests.length === 0) stop("\nNo part of this land is a forest on all these photos.");
 console.log(
-  `\nTrees may be bare at other times of the year, so a loss only counts\nat most 30 days before or after ${dates.join(", ")}, in any year.`,
+  `\n${forests.length} of ${parcels.length} parcels are a forest: ${hectares(forests)} hectares`,
 );
+if (!evergreen) {
+  const dates = references.map(({ day }) =>
+    new Date(`${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "long",
+      timeZone: "UTC",
+    }),
+  );
+  console.log(
+    `\nTrees may be bare at other times of the year, so a loss only counts\nat most 30 days before or after ${dates.join(", ")}, in any year.`,
+  );
+}
 
 console.log("\nThe contract reads them:");
-for (const picture of references) {
-  const evidence = await prepare(picture, contracts, () => contracts);
-  const { hash } = await agreement.send("record", { parcel, evidence: [evidence] });
-  console.log(`${picture.day}\n  ${hash}`);
+for (const photo of references) {
+  for (const parcel of forests) await bring(cutPhoto(photo, parcel), contracts, () => contracts);
 }
 
 const token = option("token") ?? deployment.test_dollar.address;
@@ -113,51 +147,70 @@ const terms = {
   payer: account.publicKey(),
   beneficiary: village,
   token,
-  parcel,
-  references: references.map(({ product, key }) => ({ product, key: fromHex(key) })),
+  land: forests,
+  references: references.map(pictureOf),
   first_day: Number(from),
   last_day: Number(to),
+  evergreen,
   amount: units(amount),
   advance_bps: Math.round(advance * 100),
   bounty: units(bounty),
   answer_time: BigInt(numbers[3]) * DAY,
-  search_time: 60n * DAY,
+  radar,
+  despite_losses: false,
 };
 const created = await agreement.send("create", { terms, nonce: BigInt(Date.now()) });
 const id = toHex(created.result);
 console.log(`\nMoney locked\n  ${created.hash}\n`);
 await describe(contracts, created.result);
 console.log(`
-Bring a picture:   npm run look -- --agreement ${id} --day <yyyymmdd> --send
+Watch it:          npm run watch -- --agreement ${id} --send
+Bring a photo:     npm run look -- --agreement ${id} --plot 0 --day <yyyymmdd> --send
 Move the money:    npm run settle -- --agreement ${id}`);
 
 /**
- * The first clear picture of the year, among the least cloudy, on which the parcel is a forest. Each
- * reference opens a season during which a loss counts. The season of the last day comes first,
- * because the contract asks for it, then the seasons that are not open yet.
+ * The first clear photo of the year, among the least cloudy, that shows a forest. If trees lose their
+ * leaves, each reference opens a season during which a loss counts: the season of the last day comes
+ * first, because the contract asks for it, then the seasons that are not open yet.
  */
-async function bestPicture(year) {
+async function bestPhoto(year) {
   const isOpen = (day) => references.some((known) => isSameSeason(day, known.day));
   const isEnd = ({ day }) => isSameSeason(to, day);
   const isLast = references.length === REFERENCES - 1;
-  const images = await search(parcel, { date: String(year), clearest: true });
-  const good = images.filter(({ day }) => day < from && isMidSeason(latitude, day));
-  const useful = isOpen(to) || !isLast ? good : good.filter(isEnd);
+  const images = await search(land, { date: String(year), clearest: true });
+  const good = images.filter(
+    ({ day }) =>
+      day < from &&
+      (references.length > 0 || daysBetween(day, from) <= FRESH) &&
+      (evergreen || isMidSeason(latitude, day)),
+  );
+  const useful = evergreen || isOpen(to) || !isLast ? good : good.filter(isEnd);
   const isFirst = (image) =>
-    image.clouds < CLEAR && (isOpen(to) ? !isOpen(image.day) : isEnd(image));
+    !evergreen && image.clouds < CLEAR && (isOpen(to) ? !isOpen(image.day) : isEnd(image));
   const order = [...useful.filter(isFirst), ...useful.filter((image) => !isFirst(image))];
   for (const { product, day } of order.slice(0, TRIES)) {
-    const picture = await openPicture(product, parcel).catch((error) => {
+    const photo = await openPhoto(product).catch((error) => {
       console.log(`${day}  ${error.message}`);
     });
-    if (!picture) continue;
-    const pixels = look(picture);
+    if (!photo) continue;
+    const pixels = parcels.flatMap((parcel) => look(photo, parcel));
     const share = (test) => Math.round((100 * pixels.filter(test).length) / pixels.length);
-    const [clear, forest] = [share((p) => p.clear), share((p) => p.clear && p.forest)];
-    const kept = pixels.filter((p) => p.clear && p.forest).length >= 0.97 * pixels.length;
+    const [clear, forest] = [share((p) => p.clear), share((p) => p.clear && p.index >= FOREST)];
+    // A large land has clearings and rivers. A small one must be a forest from side to side.
+    const kept = clear >= 97 && (parcels.length > 1 ? forest > 0 : forest >= 95);
     console.log(`${day}  ${clear} % clear, ${forest} % forest${kept ? "  kept" : ""}`);
-    if (kept) return picture;
+    if (kept) return photo;
   }
+}
+
+/** What this computer reads in a photo. */
+function look(photo, parcel) {
+  return prover.look(cutPhoto(photo, parcel).packs, parcel);
+}
+
+function hectares(parcels) {
+  const pixels = parcels.reduce((sum, { width, height }) => sum + width * height, 0);
+  return Math.round(pixels * 0.36).toLocaleString("en");
 }
 
 function units(sum) {
