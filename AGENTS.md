@@ -16,8 +16,8 @@ It needs Node 22 or newer, and nothing else: no install, no build, no environmen
 |---|---|---|
 | `npm run verify` | Signatures, certificates and hashes, with standard tools only | openssl, and b3sum or uv |
 | `npm test` | Proof maker and web server, offline, in a second | `npm ci` |
-| `npm run test:contracts` | 45 tests of the contracts on real images: cheats, thresholds, random stories, costs | Rust |
-| `npm run test:page` | Plays the whole page on the test network, in two minutes. `npm run test:page webkit` for the engine of Safari | `npm ci`, `npx playwright install chromium` |
+| `npm run test:contracts` | 54 tests of the contracts on real images: cheats, thresholds, random stories, costs | Rust |
+| `npm run test:page` | Plays the whole page on the test network, in four minutes. `npm run test:page webkit` for the engine of Safari | `npm ci`, `npx playwright install chromium` |
 | `npm run look -- --latitude 43.36 --longitude 2.18 --day 20260819` | Asks the contract about any place on Earth, with an image that it downloads | `npm ci` |
 | `npm run study` | Measures false alarms on 22,763 parcels | `npm ci`, uv |
 
@@ -34,7 +34,7 @@ It needs Node 22 or newer, and nothing else: no install, no build, no environmen
 
 The commands that send transactions make their own test account, in `cache/account`. `--identity <name>` uses one of the Stellar command line.
 
-To bring a picture to an agreement: `npm run look -- --agreement <identifier> --day 20260822 --send`.
+For an agreement about any forest: `npm run agree`, then `npm run look -- --agreement <identifier> --day 20260822 --send`, then `npm run settle -- --agreement <identifier>`. Without its options, each command says how to use it.
 
 ## Where things are
 
@@ -47,17 +47,20 @@ crates/testkit           Builds evidence for the tests
 contracts/reader         Says what a satellite saw. No money, no decision
 contracts/agreement      Holds the money. land.rs: references and lost pixels. pixels.rs: thresholds. money.rs: payments
 contracts/test-dollar    Play money
-sdk/                     Evidence, network and coordinates, for Node and browsers
+sdk/                     For Node and browsers. evidence.js: what a transaction carries. prover.js: the decoder.
+                         copernicus.js: where images and receipts are. place.js: coordinates. relay.js: see below
 tools/                   Commands
 web/                     Source of the page (React). web/src/lib has no React
-data/                    Nine images: signed receipts and the pieces of the demo areas. One complete image in data/originals
+data/                    Eleven images: signed receipts and the pieces of the demo areas. One complete image in data/originals
 ```
+
+`serve.mjs` serves `site/`, and two addresses for *Try your own forest*: `/receipt/<image>` and `/issuer/<image>`. They pass on what the servers of Copernicus do not give to web pages. The contract checks both, so nobody has to trust the relay.
 
 ## Rules of this code
 
 - A parcel is `column` then `row`, never `x` and `y`: they were swapped once, and the result was wrong but looked right.
 - Every refusal has a name in `ReaderError` or `AgreementError`. Never trap on bad evidence. A new name also goes in `web/src/lib/words.ts`.
-- Do not use the official "vegetation" class to judge a forest: it stays green after the trees are cut. It only finds clouds.
+- Do not use the "vegetation" class delivered with an image to judge a forest: a pasture is vegetation too. This map only finds clouds.
 - In the inner loops of `crates/core/src/jp2/block.rs`, do not merge the small functions into one `match`: the network charges every branch, and the cost grows ten times.
 - Instruction costs are tests. Run `cargo test --release --test costs -- --nocapture` after a change in `crates/core`.
 - After a change in `crates/core`, rebuild with `npm run build:contracts`, then `deploy`, `stories` and `extend`.

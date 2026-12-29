@@ -9,6 +9,7 @@ The caller sends an `Evidence`: the name of an image, the receipt that Copernicu
 | Check | Refusal |
 |---|---|
 | The parcel is 1 to 24 pixels wide and high, inside the image | `InvalidParcel` |
+| The parcel lies inside one tile of the infrared files, whether these are 192 or 256 pixels wide | `ParcelOnEdge` |
 | The name has the exact shape of a level 2A product, processing version 05.xx | `WrongFile`, `UnsupportedProcessing` |
 | The image shows the tile of the parcel | `ParcelElsewhere` |
 | The signing key is known and active, and the image is not younger than the key allows | `UnknownKey`, `KeyNotActive`, `KeyExpired` |
@@ -23,14 +24,16 @@ Then it decodes the pieces. The JPEG 2000 decoder only handles what Sentinel-2 u
 
 A checked receipt is remembered by image *and* by key, so later calls can leave it out. If a caller does send a receipt, it is always checked again.
 
+Why `ParcelOnEdge`? A parcel on the corner of four tiles needs four times the pieces, and did not fit in a transaction. Worse, an old picture could fit and a new one not, since the tiles grew from 192 to 256 pixels in September 2026: the money would have been locked for a parcel that nobody could show. So the contract refuses these places at once, in both formats.
+
 ### Whose key?
 
 Copernicus changes its key every year. There are two ways to add one:
 
-1. `add_certificate`, open to anyone. The contract checks that the pinned authority (GeoTrust, already on every computer) signed the certificate, and that it names `trace.dataspace.copernicus.eu`. The key is *certified*.
-2. `propose_key`, for the administrator only, after a public delay of 14 days. The key is marked *not certified*. This exists because Copernicus could change authority.
+1. `add_certificate`, open to anyone. The certificate must name `trace.dataspace.copernicus.eu`, and one of the two pinned authorities must have issued it, directly or through one intermediate: GeoTrust, which certifies all the receipts so far, or Let's Encrypt, which certifies the website of the same service. The key is *certified*.
+2. `propose_key`, for the administrator only, after a public delay of 14 days. The key is marked *not certified*. This exists because Copernicus could move to a third authority.
 
-A key that is not certified can never serve for reference pictures. It only counts in an agreement if the payer **and** the community both sign `accept_key`.
+A key that is not certified can never serve for reference pictures. It only counts in an agreement if the payer **and** the community both sign `accept_key`, and it never writes in the memory of lost forests.
 
 So the administrator cannot change the result of an agreement alone.
 
@@ -57,9 +60,11 @@ So the administrator cannot change the result of an agreement alone.
 
 **Time.** A standing forest is paid after the end of the period and after `answer_time`, never before: the forest has to stand until the end. An alert also lasts until 35 days after the loss: 30 days of pictures that can answer it, and 5 days for Copernicus to publish them.
 
-**Money.** The payer locks the amount and a bounty. Up to half can be paid at once, and is never taken back. If the forest stands, the community gets the rest and the payer gets the bounty back. If it is lost, the payer gets the rest and the bounty goes to the person who opened the alert. If a receiver cannot take a payment, for example without a trustline, the money waits for it in the contract (`credit`, `withdraw`), so nobody can block an agreement.
+The answer to an alert may be younger than the period. Without this, haze on the last days of a period would decide alone.
 
-**Lost pixels.** After `Lost`, the cleared pixels are stored in squares of 16 × 16. They can never be a reference again, even in a parcel that is shifted by one pixel.
+**Money.** The payer locks the amount and a bounty. Up to half can be paid at once, and is never taken back. If the forest stands, the community gets the rest and the payer gets the bounty back. If it is lost, the payer gets the rest and the bounty goes to the person who opened the alert. If a receiver cannot take a payment, for example without a trustline, the money waits for it in the contract (`credit`, `withdraw`), so nobody can block an agreement. The bounty must be smaller than what the community would lose: nobody should earn more by proving a loss than by keeping the forest.
+
+**Lost pixels.** After `Lost`, the cleared pixels are stored with the day of the loss, in squares of 16 × 16. They cannot be a reference again, even in a parcel that is shifted by one pixel. The record itself can be wrong, for the same reason as any picture. So `restore` lets anyone show a certified picture taken 1 to 30 days after the loss: the pixels where it shows forest are cleared of the record, whoever made it and however long ago.
 
 ### Choices that may surprise
 
@@ -70,8 +75,9 @@ So the administrator cannot change the result of an agreement alone.
 ## What remains to trust
 
 - Copernicus, for the images and for its private key.
-- The pinned certificate authority, until November 2027.
-- The rule. It is simple on purpose, and it can be wrong: a plantation passes, and a long cloudy season can leave a false alarm without an answer.
+- The two pinned certificate authorities, as every browser does.
+- The format of the files. It changed in September 2026, and the contract reads both versions. A third one would be refused, and the money of running agreements would go back to the payer.
+- The rule. It is simple on purpose, and it can be wrong: a plantation passes, an open woodland does not, and a long cloudy season can leave a false alarm without an answer.
 - Someone who watches. A loss that nobody shows is paid. The bounty is there for this, and pictures are free.
 
 ## Tricks for a small budget
