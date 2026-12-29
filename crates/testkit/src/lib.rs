@@ -2,6 +2,8 @@
 //!
 //! The tests use signed images and nothing else. The five parcels are in the demo of the web page.
 
+pub mod radar;
+
 use canopee_core::receipt::{find, product, File, PRODUCT_LENGTH};
 use canopee_core::x509::Certificate;
 use canopee_prover::Pack;

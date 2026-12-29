@@ -1,22 +1,35 @@
-//! How a contract asks the Canopée reader what a satellite saw.
+//! How a contract asks Canopée what a satellite saw.
 //!
 //! ```ignore
-//! let reader = ReaderClient::new(&env, &reader_address);
-//! let seen = reader.observe(&evidence, &parcel);
+//! // Anyone brings the proof to the reader, which remembers what the picture shows...
+//! ReaderClient::new(&env, &reader).read(&evidence, &parcel);
+//! // ... and any contract can ask for it afterwards.
+//! let seen = PhotosClient::new(&env, &reader).seen(&vec![&env, parcel], &vec![&env, picture]);
 //! ```
 //!
 //! The answer comes from the original Sentinel-2 file, checked against the signature of Copernicus.
-//! The caller of the transaction brings the evidence and cannot influence the answer.
+//! Whoever brings the evidence cannot influence the answer.
 #![no_std]
+
+pub mod radar;
 
 use soroban_sdk::{
     contractclient, contracterror, contracttype, Address, Bytes, BytesN, Env, String, Symbol, Vec,
 };
 
+/// All that an agreement needs from a reader of photos. If Copernicus changes its files one day, a
+/// new contract with this single function can replace the reader, whatever proofs it asks for.
+#[contractclient(name = "PhotosClient")]
+pub trait Photos {
+    /// What some pictures show of some parcels, if someone read them here in the last days: every
+    /// picture of the first parcel, then every picture of the second one...
+    fn seen(env: Env, land: Vec<Parcel>, pictures: Vec<Picture>) -> Vec<Option<Observation>>;
+}
+
 #[contractclient(name = "ReaderClient")]
 pub trait Reader {
-    /// Says which 60 m pixels of a parcel are clear, and which are forest.
-    fn observe(env: Env, evidence: Evidence, parcel: Parcel) -> Result<Observation, ReaderError>;
+    /// Reads a parcel in a signed picture and remembers the answer for some days. Open to anyone.
+    fn read(env: Env, evidence: Evidence, parcel: Parcel) -> Result<Observation, ReaderError>;
 
     /// Returns the raw pixel values. Meant for simulation: the result costs nothing to read.
     fn pixels(env: Env, evidence: Evidence, parcel: Parcel) -> Result<Pixels, ReaderError>;
@@ -72,6 +85,14 @@ impl Parcel {
             height: self.height,
         }
     }
+}
+
+/// A satellite picture, by its name and by the key that signed it.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub product: String,
+    pub key: BytesN<32>,
 }
 
 /// Everything that proves what one image shows.
@@ -137,14 +158,11 @@ pub struct ImagePart {
 pub struct Observation {
     /// Day of the picture, as the number `yyyymmdd`.
     pub acquired_on: u32,
-    /// Identifier of the key that signed the image.
-    pub key: BytesN<32>,
-    /// Whether a certificate proved this key. Otherwise the administrator added it.
+    /// Whether a certificate proved the key of the picture. Otherwise the administrator added it.
     pub certified: bool,
-    /// One bit per pixel, row by row, highest bit first: no cloud, no shadow.
-    pub clear: Bytes,
-    /// One bit per pixel, in the same order: forest.
-    pub forest: Bytes,
+    /// One byte per pixel, row by row: from 0, bare ground, to 200, dense leaves. 255 is a pixel
+    /// that clouds or their shadows hide. See `canopee_core::rule::index`.
+    pub index: Bytes,
 }
 
 /// Raw values, row by row.
@@ -206,7 +224,7 @@ pub enum ReaderError {
     WrongImageTile = 8,
     /// The parcel is empty, too large, or outside the image.
     InvalidParcel = 9,
-    /// The parcel is in another Sentinel-2 tile than the image.
+    /// The image does not show the parcel, or not entirely.
     ParcelElsewhere = 10,
     /// This image was never recorded: its receipt is needed.
     ReceiptNeeded = 11,
@@ -234,6 +252,17 @@ pub enum ReaderError {
     KeyExists = 34,
     /// The key can no longer be withdrawn.
     KeyActive = 35,
+
+    /// Lines above these ones are missing.
+    LinesMissing = 40,
+    /// Nobody read this radar image for this parcel in the last weeks. Bring it to the reader first.
+    LevelMissing = 41,
+    /// These radar images cannot be compared: see `radar::Comparison` for the days.
+    NotComparable = 42,
+    /// The satellite did not see the parcel from the same place in all these images.
+    DifferentView = 43,
+    /// The images show less than 90 % of the forest.
+    TooFewPixels = 44,
 }
 
 impl From<canopee_core::Error> for ReaderError {
@@ -253,6 +282,7 @@ impl From<canopee_core::Error> for ReaderError {
             Error::InvalidCertificate => Self::InvalidCertificate,
             Error::UnknownAuthority => Self::UnknownAuthority,
             Error::WrongDomain => Self::WrongDomain,
+            Error::ParcelElsewhere => Self::ParcelElsewhere,
             Error::UnsupportedKey => Self::UnsupportedKey,
         }
     }

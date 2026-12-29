@@ -126,9 +126,7 @@ pub fn product(message: &[u8], at: usize) -> Result<Product> {
 /// BLAKE3 hash of `file`, read from the entry at position `at` of a receipt for `product`.
 pub fn file_hash(message: &[u8], at: usize, product: &Product, file: File) -> Result<[u8; 32]> {
     let mut text = Text::at(message, at)?;
-    text.expect(HASH_FIELD)?;
-    let hash = parse_hash(text.take(HASH_DIGITS)?)?;
-    text.expect(PATH_FIELD)?;
+    let hash = text.hash_of_path()?;
 
     // <product>.SAFE/GRANULE/L2A_T20LKP_A038446_20240716T144126/IMG_DATA/R60m/
     //     T20LKP_20240716T143749_B8A_60m.jp2
@@ -168,20 +166,20 @@ fn hex_digit(digit: u8) -> Result<u8> {
 }
 
 /// Reads a text from left to right.
-struct Text<'a>(&'a [u8]);
+pub(crate) struct Text<'a>(&'a [u8]);
 
 impl<'a> Text<'a> {
-    fn at(message: &'a [u8], position: usize) -> Result<Self> {
+    pub fn at(message: &'a [u8], position: usize) -> Result<Self> {
         message.get(position..).map(Self).ok_or(Error::WrongFile)
     }
 
-    fn take(&mut self, length: usize) -> Result<&'a [u8]> {
+    pub fn take(&mut self, length: usize) -> Result<&'a [u8]> {
         let (taken, rest) = self.0.split_at_checked(length).ok_or(Error::WrongFile)?;
         self.0 = rest;
         Ok(taken)
     }
 
-    fn expect(&mut self, expected: &[u8]) -> Result<()> {
+    pub fn expect(&mut self, expected: &[u8]) -> Result<()> {
         if self.take(expected.len())? == expected {
             Ok(())
         } else {
@@ -189,7 +187,25 @@ impl<'a> Text<'a> {
         }
     }
 
-    fn digits(&mut self, count: usize) -> Result<()> {
+    /// Same, for a name in capital letters that the text writes in small ones.
+    pub fn expect_small(&mut self, expected: &[u8]) -> Result<()> {
+        let taken = self.take(expected.len())?;
+        if taken.iter().zip(expected).all(|(byte, other)| *byte == other.to_ascii_lowercase()) {
+            Ok(())
+        } else {
+            Err(Error::WrongFile)
+        }
+    }
+
+    /// Start of an entry, until the path of its file: returns the hash.
+    pub fn hash_of_path(&mut self) -> Result<[u8; 32]> {
+        self.expect(HASH_FIELD)?;
+        let hash = parse_hash(self.take(HASH_DIGITS)?)?;
+        self.expect(PATH_FIELD)?;
+        Ok(hash)
+    }
+
+    pub fn digits(&mut self, count: usize) -> Result<()> {
         if self.take(count)?.iter().all(u8::is_ascii_digit) {
             Ok(())
         } else {

@@ -5,10 +5,16 @@
 //! are 32-bit little-endian. See `sdk/prover.js` for the other side.
 #![allow(unsafe_code)] // Only for the two functions that exchange memory with JavaScript.
 
+use canopee_core::blake3::{to_bytes, VerifiedFile};
 use canopee_core::jp2::format::Kind;
 use canopee_core::parcel::Parcel;
+use canopee_core::radar::change::{self, PASSES, REFERENCES};
+use canopee_core::radar::ground::Grid;
+use canopee_core::radar::level::{Scene, Sums, Window};
+use canopee_core::radar::{calibration, product::Band, tiff::Image};
 use canopee_core::x509::Certificate;
 use canopee_core::{rule, Error, Result};
+use canopee_prover::radar::{self, Blocks, Outline, Pieces, Plan};
 use canopee_prover::Pack;
 
 /// Reserves `length` bytes for a message. [`run`] frees them.
@@ -68,8 +74,8 @@ fn answer(operation: u32, message: &[u8]) -> Result<Vec<u8>> {
             let window = input.parcel()?.window(pack.kind);
             Ok(pack.tiles_of(&window)?.iter().flat_map(|tile| tile.to_le_bytes()).collect())
         }
-        // What the contract will see: for each pixel, whether it is clear, whether it is forest,
-        // and its two infrared values.
+        // What the contract will see: for each pixel, whether it is clear, its index and its two
+        // infrared values.
         4 => {
             let packs = [input.bytes()?, input.bytes()?, input.bytes()?];
             look(packs, input.parcel()?)
@@ -89,8 +95,113 @@ fn answer(operation: u32, message: &[u8]) -> Result<Vec<u8>> {
             let classes = pack.pixels(input.parcel()?.window(pack.kind))?;
             Ok(classes.iter().map(|class| *class as u8).collect())
         }
+        // Radar: hash of a block of a large file, from its position.
+        9 => {
+            let index = input.number()?;
+            Ok(to_bytes(&radar::hash_block(input.bytes()?, index)).to_vec())
+        }
+        // Radar: blocks that the next operations need, from the first one and the number of chunks.
+        10 => {
+            let chunks = input.number()?;
+            radar::ends(input.bytes()?, chunks).map(to_message)
+        }
+        // Radar: the window that shows a parcel, its tie point, and the blocks that hold it.
+        11 => {
+            let (outline, ends) = (input.outline()?, input.blocks()?);
+            let (_, plan) = input.plan(&outline, &ends)?;
+            let Window { row, column, height, width } = plan.window;
+            let blocks = plan.blocks_of(row..row + height);
+            Ok(to_message([row, column, height, width, plan.point, blocks.start, blocks.end]))
+        }
+        // Radar: the pieces that prove some lines.
+        12 => {
+            let (outline, blocks) = (input.outline()?, input.blocks()?);
+            let (_, plan) = input.plan(&outline, &blocks)?;
+            let (start, end) = (input.number()?, input.number()?);
+            plan.pieces(&outline, &blocks, start..end).map(pack)
+        }
+        // Radar: where the calibration file gives its numbers, and the pieces that prove them.
+        13 => {
+            let (at, pieces) = radar::gains(input.bytes()?)?;
+            Ok([at.to_le_bytes().to_vec(), pack(pieces)].concat())
+        }
+        // Radar: the view and the levels of a parcel, as the contract will find them.
+        14 => {
+            let (outline, blocks) = (input.outline()?, input.blocks()?);
+            let (parcel, plan) = input.plan(&outline, &blocks)?;
+            levels(&outline, &blocks, &plan, parcel, input.bytes()?)
+        }
+        // Radar: how much a forest changed. Nothing if these images cannot be compared.
+        15 => {
+            let days = input.numbers()?;
+            let (passes, references) =
+                days.split_at_checked(PASSES).ok_or(Error::MalformedProof)?;
+            let wrong = |_| Error::MalformedProof;
+            let passes: &[u32; PASSES] = passes.try_into().map_err(wrong)?;
+            let references: &[u32; REFERENCES] = references.try_into().map_err(wrong)?;
+            let forest = input.bytes()?;
+            let mut total = 0;
+            for _ in Band::ALL {
+                let mut list = || -> Result<Vec<i16>> {
+                    let levels = input.bytes()?.as_chunks().0;
+                    Ok(levels.iter().map(|level| i16::from_be_bytes(*level)).collect())
+                };
+                let mut images: Vec<_> = vec![];
+                for _ in 0..PASSES + REFERENCES {
+                    images.push(list()?);
+                }
+                let forest = forest.iter().map(|counts| *counts == 1);
+                let passes = std::array::from_fn(|i| &images[i][..]);
+                let references = std::array::from_fn(|i| &images[PASSES + i][..]);
+                match change::between(passes, references, forest) {
+                    Some(more) => total += more as u32,
+                    None => return Ok(vec![]),
+                }
+            }
+            let comparable = change::are_comparable(passes, references);
+            Ok(if comparable { to_message([total]) } else { vec![] })
+        }
         _ => Err(Error::MalformedProof),
     }
+}
+
+/// Reads all the lines of a parcel in a radar image, through proofs, as the contract does.
+fn levels(
+    outline: &Outline,
+    blocks: &Blocks,
+    plan: &Plan,
+    parcel: (Grid, Parcel),
+    calibration: &[u8],
+) -> Result<Vec<u8>> {
+    let ((grid, parcel), window) = (parcel, plan.window);
+    let (rows, columns) =
+        (window.row..window.row + window.height, window.column..window.column + window.width);
+    let pieces = plan.pieces(outline, blocks, rows.clone())?;
+    let file = VerifiedFile::new(pieces.proof(), &pieces.root()?)?;
+    let (at, pieces) = radar::gains(calibration)?;
+    let calibration = VerifiedFile::new(pieces.proof(), &pieces.root()?)?;
+    let factors = calibration::factors(&calibration, at as usize, columns)?;
+    let image = Image::open(&file)?;
+    let scene = Scene { image: &image, grid, parcel, window, point: plan.point };
+    scene.check()?;
+    let mut sums = Sums::new(&parcel);
+    sums.add(&scene, rows, &factors)?;
+    let levels = sums.levels().flat_map(i16::to_be_bytes);
+    Ok(sums.view().to_le_bytes().into_iter().chain(levels).collect())
+}
+
+fn to_message(numbers: impl IntoIterator<Item = u32>) -> Vec<u8> {
+    numbers.into_iter().flat_map(u32::to_le_bytes).collect()
+}
+
+/// Pieces of a file as four buffers: the number of its chunks, spans as the contract wants them,
+/// data and hashes.
+fn pack(pieces: Pieces) -> Vec<u8> {
+    let spans = pieces.spans.iter().flat_map(|span| [span.start, span.end]);
+    let spans: Vec<u8> = spans.flat_map(u32::to_be_bytes).collect();
+    let parts = [pieces.chunks.to_le_bytes().to_vec(), spans, pieces.data, pieces.siblings];
+    let with_length = |part: Vec<u8>| [(part.len() as u32).to_le_bytes().to_vec(), part].concat();
+    parts.into_iter().flat_map(with_length).collect()
 }
 
 fn cut(pack: &Pack, parcels: &[Parcel]) -> Result<Pack> {
@@ -111,7 +222,7 @@ fn look(packs: [&[u8]; 3], parcel: Parcel) -> Result<Vec<u8>> {
     for (index, (near, short)) in (0..).zip(near.iter().zip(&short)) {
         let (column, row) = (index % parcel.width, index / parcel.width);
         let clear = rule::is_clear_pixel(&classes, parcel.width, column, row);
-        let values = [clear as i32, rule::is_forest(*near, *short) as i32, *near, *short];
+        let values = [clear as i32, rule::index(*near, *short) as i32, *near, *short];
         out.extend(values.iter().flat_map(|value| value.to_le_bytes()));
     }
     Ok(out)
@@ -131,6 +242,34 @@ impl<'a> Input<'a> {
     fn numbers(&mut self) -> Result<Vec<u32>> {
         let numbers = self.bytes()?.as_chunks().0;
         Ok(numbers.iter().map(|number| u32::from_le_bytes(*number)).collect())
+    }
+
+    fn number(&mut self) -> Result<u32> {
+        self.numbers()?.first().copied().ok_or(Error::MalformedProof)
+    }
+
+    /// The number of chunks of a large file, then the hashes of its blocks.
+    fn outline(&mut self) -> Result<Outline> {
+        let chunks = self.number()?;
+        let hashes = self.bytes()?.as_chunks::<32>().0;
+        let hashes = hashes.iter().map(|hash| {
+            let (words, _) = hash.as_chunks::<4>();
+            std::array::from_fn(|i| u32::from_le_bytes(words[i]))
+        });
+        Outline::new(chunks, hashes.collect())
+    }
+
+    /// Positions of some blocks, then each of them.
+    fn blocks(&mut self) -> Result<Blocks<'a>> {
+        self.numbers()?.into_iter().map(|index| Ok((index, self.bytes()?))).collect()
+    }
+
+    /// The name of a tile and a parcel in it.
+    fn plan(&mut self, outline: &Outline, blocks: &Blocks) -> Result<((Grid, Parcel), Plan)> {
+        let tile = self.bytes()?.try_into().map_err(|_| Error::InvalidParcel)?;
+        let parcel = self.parcel()?;
+        parcel.check()?;
+        Ok(((Grid::of(tile)?, parcel), Plan::new(outline, blocks, tile, &parcel)?))
     }
 
     fn kind(&mut self) -> Result<Kind> {

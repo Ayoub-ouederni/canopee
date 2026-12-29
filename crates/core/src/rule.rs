@@ -3,17 +3,32 @@
 /// Added by Copernicus to every reflectance value since processing version 04.00.
 const REFLECTANCE_OFFSET: i32 = 1000;
 
-/// Whether a pixel is forest, from its near (B8A) and short-wave (B12) infrared values.
+/// What [`index`] gives for a pixel that the picture does not show: no data.
+pub const HIDDEN: u8 = u8::MAX;
+/// On a reference picture, a pixel is forest from this index on.
+pub const FOREST: u8 = 145;
+/// A pixel still stands if its index fell by at most this much since the references...
+pub const STILL: u32 = 10;
+/// ... and it is gone if its index fell by at least this much. In between, nobody can say.
+pub const GONE: u32 = 30;
+
+/// How much a pixel looks like living forest, from its near (B8A) and short-wave (B12) infrared
+/// values: 0 to 200, or [`HIDDEN`].
 ///
-/// This is the normalized burn ratio `(B8A - B12) / (B8A + B12)` compared with 0.45. Leaves reflect
-/// near infrared and their water absorbs short-wave infrared; cut ground does the opposite. The
-/// official "vegetation" class cannot be used here: it stays green over cleared land.
-///
-/// A pixel without light, or without data (0), has no ratio and is not forest.
-pub fn is_forest(near: i32, short: i32) -> bool {
+/// This is the normalized burn ratio `(B8A - B12) / (B8A + B12)`, from -1 to 1, in hundredths and
+/// counted from 100. Leaves reflect near infrared and their water absorbs short-wave infrared; cut
+/// ground does the opposite. The official "vegetation" class cannot be used here: it stays green
+/// over cleared land.
+pub fn index(near: i32, short: i32) -> u8 {
+    if near <= 0 || short <= 0 {
+        return HIDDEN;
+    }
     let (near, short) = (near - REFLECTANCE_OFFSET, short - REFLECTANCE_OFFSET);
     let light = near + short;
-    light > 0 && 100 * (near - short) > 45 * light
+    if light <= 0 {
+        return 0;
+    }
+    (100 + (100 * (near - short)).div_euclid(light)).clamp(0, 200) as u8
 }
 
 /// Whether a 60 m pixel is clear: the nine 20 m pixels inside it all are.
@@ -37,15 +52,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn forest_is_strictly_above_the_threshold() {
-        // (1450 - 550) / (1450 + 550) = 0.45 exactly
-        assert!(!is_forest(2450, 1550));
-        assert!(is_forest(2451, 1550));
-        assert!(!is_forest(2450, 1551));
-        // No light, no data, or values below the offset.
-        assert!(!is_forest(1000, 1000));
-        assert!(!is_forest(0, 0));
-        assert!(!is_forest(990, 900));
+    fn index_is_the_burn_ratio_in_hundredths() {
+        // (1450 - 550) / (1450 + 550) = 0.45 exactly, and the index rounds down.
+        assert_eq!(index(2450, 1550), 145);
+        assert_eq!(index(2450, 1551), 144);
+        assert_eq!(index(1550, 2450), 55);
+        assert_eq!(index(3000, 1000), 200);
+        assert_eq!(index(1000, 3000), 0);
+        // Values below the offset exist in deep shadow. They stay in the scale.
+        assert_eq!(index(3000, 900), 200);
+        assert_eq!(index(900, 3000), 0);
+        // No light is not a forest, and no data says nothing.
+        assert_eq!(index(1000, 1000), 0);
+        assert_eq!(index(990, 900), 0);
+        assert_eq!(index(0, 1500), HIDDEN);
+        assert_eq!(index(1500, 0), HIDDEN);
+        // The largest values of a file do not overflow.
+        assert_eq!(index(32_767, 1), 200);
     }
 
     #[test]

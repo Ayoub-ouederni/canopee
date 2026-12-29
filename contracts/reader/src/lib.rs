@@ -13,13 +13,17 @@ mod keys;
 use canopee_core::receipt::File;
 use canopee_core::rule;
 use canopee_reader_interface::{
-    Config, Evidence, Key, Observation, Parcel, Pixels, Reader, ReaderError,
+    Config, Evidence, Key, Observation, Parcel, Photos, Picture, Pixels, Reader, ReaderError,
 };
 use image::Scene;
-use soroban_sdk::{contract, contractimpl, contracttype, Address, Bytes, BytesN, Env, String};
+use soroban_sdk::xdr::ToXdr;
+use soroban_sdk::{contract, contractimpl, contracttype, Address, Bytes, BytesN, Env, String, Vec};
 
 /// Ledgers of 5 seconds in a day.
 const DAY: u32 = 17_280;
+/// Days during which the reader remembers what a picture shows. Whoever needs it later reads the
+/// picture again: the file stays public, and its signature too.
+const MEMORY_DAYS: u32 = 30;
 
 #[contracttype]
 enum Storage {
@@ -27,6 +31,8 @@ enum Storage {
     Key(BytesN<32>),
     /// Hashes of the files of an image, as signed with a key.
     Image(String, BytesN<32>),
+    /// What a picture shows of a parcel, by hash of their names, which are long.
+    Seen(BytesN<32>),
 }
 
 #[contract]
@@ -40,26 +46,45 @@ impl ReaderContract {
 }
 
 #[contractimpl]
+impl Photos for ReaderContract {
+    fn seen(env: Env, land: Vec<Parcel>, pictures: Vec<Picture>) -> Vec<Option<Observation>> {
+        let mut answers = Vec::new(&env);
+        for parcel in land.iter() {
+            for picture in pictures.iter() {
+                answers.push_back(env.storage().temporary().get(&seen(&env, &parcel, &picture)));
+            }
+        }
+        answers
+    }
+}
+
+#[contractimpl]
 impl Reader for ReaderContract {
-    fn observe(env: Env, evidence: Evidence, parcel: Parcel) -> Result<Observation, ReaderError> {
+    fn read(env: Env, evidence: Evidence, parcel: Parcel) -> Result<Observation, ReaderError> {
         keep_alive(&env);
         let scene = Scene::read(&env, &evidence, &parcel)?;
         let area = parcel.area();
-        let clear = bitmap(&env, area.pixels(), |pixel| {
-            let (column, row) = (pixel % area.width, pixel / area.width);
-            rule::is_clear_pixel(&scene.classes, area.width, column, row)
-        });
-        let mut values = scene.near.iter().zip(&scene.short);
-        let forest = bitmap(&env, area.pixels(), |_| {
-            values.next().is_some_and(|(near, short)| rule::is_forest(*near, *short))
-        });
-        Ok(Observation {
+        let mut index = alloc::vec![rule::HIDDEN; area.pixels() as usize];
+        for (pixel, value) in (0..).zip(&mut index) {
+            if rule::is_clear_pixel(
+                &scene.classes,
+                area.width,
+                pixel % area.width,
+                pixel / area.width,
+            ) {
+                *value = rule::index(scene.near[pixel as usize], scene.short[pixel as usize]);
+            }
+        }
+        let observation = Observation {
             acquired_on: scene.acquired_on,
-            key: evidence.key,
             certified: scene.certified,
-            clear,
-            forest,
-        })
+            index: Bytes::from_slice(&env, &index),
+        };
+        let picture = Picture { product: evidence.product, key: evidence.key };
+        let entry = seen(&env, &parcel, &picture);
+        env.storage().temporary().set(&entry, &observation);
+        env.storage().temporary().extend_ttl(&entry, MEMORY_DAYS * DAY, MEMORY_DAYS * DAY);
+        Ok(observation)
     }
 
     fn pixels(env: Env, evidence: Evidence, parcel: Parcel) -> Result<Pixels, ReaderError> {
@@ -127,13 +152,8 @@ fn keep_entry_alive(env: &Env, entry: &Storage) {
     env.storage().persistent().extend_ttl(entry, longest / 2, longest);
 }
 
-/// One bit per pixel, highest bit first.
-fn bitmap(env: &Env, pixels: u32, mut is_set: impl FnMut(u32) -> bool) -> Bytes {
-    let mut bits = alloc::vec![0u8; pixels.div_ceil(8) as usize];
-    for pixel in 0..pixels {
-        if is_set(pixel) {
-            bits[(pixel / 8) as usize] |= 0x80 >> (pixel % 8);
-        }
-    }
-    Bytes::from_slice(env, &bits)
+/// Storage entry of a parcel in a picture.
+fn seen(env: &Env, parcel: &Parcel, picture: &Picture) -> Storage {
+    let name = (parcel.clone(), picture.clone()).to_xdr(env);
+    Storage::Seen(env.crypto().sha256(&name).to_bytes())
 }

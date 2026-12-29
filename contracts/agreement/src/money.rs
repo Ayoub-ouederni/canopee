@@ -1,7 +1,13 @@
-//! Every payment of the contract goes through here.
+//! How much everyone gets, and every payment of the contract.
 
-use crate::{keep_entry_alive, Storage};
+use crate::pixels::Pixels;
+use crate::types::{Agreement, Outcome, Sight, Terms};
+use crate::{save, Storage};
+use alloc::vec::Vec;
 use soroban_sdk::{contractevent, token::TokenClient, Address, Env};
+
+/// Largest amount of an agreement. Multiplied by a number of pixels, it still fits in 128 bits.
+pub const MOST: i128 = i128::MAX >> 16;
 
 /// A payment that the receiver could not take, for example because it has no trustline yet. The
 /// money waits for it, and the agreement goes on.
@@ -13,6 +19,72 @@ pub struct Credited {
     pub amount: i128,
 }
 
+/// Money that the community gets at once.
+pub fn advance(terms: &Terms) -> i128 {
+    terms.amount / 10_000 * terms.advance_bps as i128
+        + terms.amount % 10_000 * terms.advance_bps as i128 / 10_000
+}
+
+/// Adds up what some parcels of an agreement cost.
+pub struct Bill<'a> {
+    agreement: &'a Agreement,
+    /// Pixels of the whole forest.
+    forest: u32,
+    to_community: i128,
+    to_payer: i128,
+    to_reporters: Vec<(Address, i128)>,
+}
+
+impl<'a> Bill<'a> {
+    pub fn new(agreement: &'a Agreement) -> Self {
+        let forest = agreement.forest.iter().sum();
+        Self { agreement, forest, to_community: 0, to_payer: 0, to_reporters: Vec::new() }
+    }
+
+    /// Adds a parcel, and returns the money that goes to the community, to the payer and to the
+    /// reporters. The three together are always the whole money locked for this parcel.
+    pub fn add(
+        &mut self,
+        plot: u32,
+        outcome: Outcome,
+        proofs: &[(Sight, Pixels)],
+    ) -> (i128, i128, i128) {
+        let terms = &self.agreement.terms;
+        let before: u32 = self.agreement.forest.iter().take(plot as usize).sum();
+        let pixels = self.agreement.forest.get(plot).unwrap_or(0);
+        // The parts of all the parcels add up to the whole, whatever the rounding.
+        let up_to = |total: i128, count: u32| total * count as i128 / self.forest as i128;
+        let part = |total| up_to(total, before + pixels) - up_to(total, before);
+        let share = |total: i128, count: u32| total * count as i128 / pixels as i128;
+
+        let (amount, advance, bounty) =
+            (part(terms.amount), part(advance(terms)), part(terms.bounty));
+        // The advance is never taken back, even if less of the forest remains.
+        let to_community = (share(amount, outcome.kept) - advance).max(0);
+        let mut to_reporters = 0;
+        for (sight, lost) in proofs {
+            let reward = share(bounty, lost.count());
+            to_reporters += reward;
+            match self.to_reporters.iter_mut().find(|(owner, _)| *owner == sight.by) {
+                Some((_, total)) => *total += reward,
+                None => self.to_reporters.push((sight.by.clone(), reward)),
+            }
+        }
+        let to_payer = amount - advance + bounty - to_community - to_reporters;
+        self.to_community += to_community;
+        self.to_payer += to_payer;
+        (to_community, to_payer, to_reporters)
+    }
+
+    pub fn pay(self, env: &Env, terms: &Terms) {
+        pay(env, &terms.token, &terms.beneficiary, self.to_community);
+        pay(env, &terms.token, &terms.payer, self.to_payer);
+        for (reporter, reward) in self.to_reporters {
+            pay(env, &terms.token, &reporter, reward);
+        }
+    }
+}
+
 pub fn lock(env: &Env, token: &Address, from: &Address, amount: i128) {
     TokenClient::new(env, token).transfer(from, env.current_contract_address(), &amount);
 }
@@ -22,8 +94,7 @@ pub fn pay(env: &Env, token: &Address, to: &Address, amount: i128) {
         return;
     }
     let entry = Storage::Credit(token.clone(), to.clone());
-    env.storage().persistent().set(&entry, &(credit(env, token, to) + amount));
-    keep_entry_alive(env, &entry);
+    save(env, &entry, &(credit(env, token, to) + amount));
     Credited { owner: to.clone(), token: token.clone(), amount }.publish(env);
 }
 

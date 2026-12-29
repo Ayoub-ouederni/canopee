@@ -23,6 +23,8 @@ pub enum Error {
     InvalidParcel,
     /// The parcel crosses the edge of a tile of the infrared images.
     ParcelOnEdge,
+    /// The radar image does not show the parcel entirely.
+    ParcelElsewhere,
     /// The certificate cannot be read, or it was modified.
     InvalidCertificate,
     /// The certificate was not issued by the authority that it names, or nobody knows this one.

@@ -122,17 +122,7 @@ fn read_file(
     hash: &BytesN<32>,
     parcel: &Parcel,
 ) -> Result<Vec<i32>, ReaderError> {
-    let spans = part.spans.to_alloc_vec();
-    let (numbers, rest) = spans.as_chunks();
-    let (pairs, odd) = numbers.as_chunks::<2>();
-    if !rest.is_empty() || !odd.is_empty() {
-        return Err(ReaderError::MalformedProof);
-    }
-    let span = |pair: &[[u8; 4]; 2]| {
-        let [start, end] = pair.map(u32::from_be_bytes);
-        Span { start, end }
-    };
-    let spans: Vec<Span> = pairs.iter().map(span).collect();
+    let spans = Span::list(&part.spans.to_alloc_vec())?;
     let (data, siblings) = (part.data.to_alloc_vec(), part.siblings.to_alloc_vec());
     let proof = Proof { chunks: part.chunks, spans: &spans, data: &data, siblings: &siblings };
     let checked = VerifiedFile::new(proof, &hash.to_array())?;

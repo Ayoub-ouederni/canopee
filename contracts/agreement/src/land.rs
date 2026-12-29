@@ -1,81 +1,53 @@
-//! What is known about the land, whoever pays for it: reference pictures and lost pixels.
+//! What is known about the land, whoever pays for it: the pixels that were lost in a past agreement.
 //!
-//! These records are public facts read from signed pictures. Anyone can add them, and every agreement
-//! on the same land shares them. Only other pictures can correct a loss, never a person: one of the
-//! next 30 days, or three later ones of different years, as for any other land.
+//! These records are public facts read from signed pictures, and every agreement on the same land
+//! shares them. A picture of the next 30 days can correct them, but no person can. Someone could
+//! still mark the forest of someone else, with an agreement of their own on a day of haze. So a mark
+//! warns but never forbids: the payer of a new agreement can accept it.
 
-use crate::pixels::{is_forest, Pixels};
-use crate::types::{AgreementError, Loss, Picture};
-use crate::{answers, keep_entry_alive, Storage};
-use canopee_reader_interface::{Observation, Parcel, ReaderError};
-use soroban_sdk::xdr::ToXdr;
-use soroban_sdk::{panic_with_error, Bytes, BytesN, Env, Vec};
+use crate::judge::ANSWER_DAYS;
+use crate::pixels::Pixels;
+use crate::types::{AgreementError, Loss};
+use crate::{number, save, Storage, MAX_PLOTS};
+use canopee_reader_interface::Parcel;
+use soroban_sdk::{BytesN, Env, Vec};
 
-const MIN_REFERENCES: u32 = 3;
-/// Lost pixels are stored by squares of 16 x 16.
-const SQUARE: u32 = 16;
+/// Lost pixels are stored by squares of 64 x 64.
+const SQUARE: u32 = 64;
+const BYTES: usize = (SQUARE * SQUARE / 8) as usize;
 
-pub fn record(env: &Env, parcel: &Parcel, picture: &Picture, seen: &Observation) {
-    let entry = sight(env, parcel, picture);
-    env.storage().persistent().set(&entry, seen);
-    keep_entry_alive(env, &entry);
-}
-
-/// What the references of an agreement show.
-pub struct Baseline {
-    /// Pixels that were clear and forest on all of them, and were not lost since the first one.
-    pub forest: Pixels,
-    pub seen_on: Vec<u32>,
-}
-
-pub fn baseline(
-    env: &Env,
-    parcel: &Parcel,
-    references: &Vec<Picture>,
-    before: u32,
-) -> Result<Baseline, AgreementError> {
-    if references.len() < MIN_REFERENCES {
-        return Err(AgreementError::TooFewReferences);
+/// Checks that the parcels of an agreement are in one tile and do not overlap.
+pub fn check(land: &Vec<Parcel>) -> Result<(), AgreementError> {
+    if land.is_empty() || land.len() > MAX_PLOTS {
+        return Err(AgreementError::InvalidLand);
     }
-    let pixels = parcel.width * parcel.height;
-    let mut forest = Pixels::all(pixels);
-    let mut seen_on = Vec::new(env);
-    for picture in references.iter() {
-        let entry = sight(env, parcel, &picture);
-        let seen: Observation =
-            env.storage().persistent().get(&entry).ok_or(AgreementError::UnknownReference)?;
-        keep_entry_alive(env, &entry);
-        if !seen.certified {
-            return Err(AgreementError::KeyNotAccepted);
+    for (index, parcel) in (0..).zip(land.iter()) {
+        let overlaps = |other: &Parcel| {
+            let apart = |a: u32, a_length: u32, b: u32, b_length: u32| {
+                a + a_length <= b || b + b_length <= a
+            };
+            !apart(parcel.column, parcel.width, other.column, other.width)
+                && !apart(parcel.row, parcel.height, other.row, other.height)
+        };
+        let mut others = land.iter().take(index);
+        if parcel.area().check().is_err()
+            || others.any(|other| other.tile != parcel.tile || overlaps(&other))
+        {
+            return Err(AgreementError::InvalidLand);
         }
-        if seen.acquired_on >= before {
-            return Err(AgreementError::ReferenceTooRecent);
-        }
-        let year = |day: u32| day / 10_000;
-        if seen_on.iter().any(|other| year(other) == year(seen.acquired_on)) {
-            return Err(AgreementError::SameYear);
-        }
-        seen_on.push_back(seen.acquired_on);
-        forest = forest.and(&Pixels::read(&seen.clear)).and(&Pixels::read(&seen.forest));
     }
-    let first = seen_on.iter().min().unwrap_or(0);
-    let forest = forest.without(&lost(env, parcel, first));
-    if !is_forest(pixels, &forest) {
-        return Err(AgreementError::NotAForest);
-    }
-    Ok(Baseline { forest, seen_on })
+    Ok(())
 }
 
 /// Pixels of a parcel that were lost in any past agreement, on this day or later.
 pub fn lost(env: &Env, parcel: &Parcel, since: u32) -> Pixels {
-    if let Err(error) = parcel.area().check() {
-        panic_with_error!(env, ReaderError::from(error));
-    }
-    let mut lost = Pixels::none(parcel.width * parcel.height);
+    let mut lost = Pixels::NONE;
     for_each_square(parcel, |entry, inside| {
-        let known = losses(env, entry);
-        let recent = known.iter().filter(|loss| loss.day >= since);
-        let square = recent.fold([0; 32], |all, loss| or(&all, &loss.pixels.to_array()));
+        let mut square = [0; BYTES];
+        for loss in losses(env, entry).iter().filter(|loss| loss.day >= since) {
+            let pixels = loss.pixels.to_array();
+            square.iter_mut().zip(pixels).for_each(|(all, more)| *all |= more);
+        }
         for (pixel, bit) in inside {
             if square[(bit / 8) as usize] & (0x80 >> (bit % 8)) != 0 {
                 lost.insert(pixel);
@@ -87,18 +59,22 @@ pub fn lost(env: &Env, parcel: &Parcel, since: u32) -> Pixels {
 
 /// Remembers that a picture of this day proved the loss of these pixels.
 pub fn record_lost(env: &Env, parcel: &Parcel, day: u32, lost: &Pixels) {
+    if lost.is_empty() {
+        return;
+    }
     for_each_square(parcel, |entry, inside| {
         let mut pixels = square_of(lost, inside);
-        if pixels == [0; 32] {
+        if pixels == [0; BYTES] {
             return;
         }
         let mut losses = losses(env, entry);
         if let Some(at) = losses.iter().position(|loss| loss.day == day) {
-            pixels = or(&pixels, &losses.get_unchecked(at as u32).pixels.to_array());
+            let known = losses.get_unchecked(at as u32).pixels.to_array();
+            pixels.iter_mut().zip(known).for_each(|(all, more)| *all |= more);
             losses.remove(at as u32);
         }
         losses.push_back(Loss { day, pixels: BytesN::from_array(env, &pixels) });
-        save_losses(env, entry, &losses);
+        save(env, entry, &losses);
     });
 }
 
@@ -111,17 +87,23 @@ pub fn restore(env: &Env, parcel: &Parcel, day: u32, standing: &Pixels) -> bool 
         let known = losses(env, entry);
         let mut left = Vec::new(env);
         for mut loss in known.iter() {
-            if answers(day, loss.day) {
-                let pixels = without(&loss.pixels.to_array(), &standing);
+            let mut pixels = loss.pixels.to_array();
+            let (seen, lost) = (number(day), number(loss.day));
+            if seen > lost && seen - lost <= ANSWER_DAYS {
+                pixels.iter_mut().zip(standing).for_each(|(lost, still)| *lost &= !still);
                 loss.pixels = BytesN::from_array(env, &pixels);
             }
-            if loss.pixels.to_array() != [0; 32] {
+            if pixels != [0; BYTES] {
                 left.push_back(loss);
             }
         }
         if left != known {
             restored = true;
-            save_losses(env, entry, &left);
+            if left.is_empty() {
+                env.storage().persistent().remove(entry);
+            } else {
+                save(env, entry, &left);
+            }
         }
     });
     restored
@@ -132,30 +114,13 @@ fn losses(env: &Env, entry: &Storage) -> Vec<Loss> {
     env.storage().persistent().get(entry).unwrap_or_else(|| Vec::new(env))
 }
 
-fn save_losses(env: &Env, entry: &Storage, losses: &Vec<Loss>) {
-    if losses.is_empty() {
-        env.storage().persistent().remove(entry);
-    } else {
-        env.storage().persistent().set(entry, losses);
-        keep_entry_alive(env, entry);
-    }
-}
-
 /// The pixels of a parcel that are in a square, numbered as the square does.
-fn square_of(pixels: &Pixels, inside: &mut dyn Iterator<Item = (u32, u32)>) -> [u8; 32] {
-    let mut square = [0; 32];
+fn square_of(pixels: &Pixels, inside: &mut dyn Iterator<Item = (u32, u32)>) -> [u8; BYTES] {
+    let mut square = [0; BYTES];
     for (_, bit) in inside.filter(|(pixel, _)| pixels.contains(*pixel)) {
         square[(bit / 8) as usize] |= 0x80 >> (bit % 8);
     }
     square
-}
-
-fn or(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
-    core::array::from_fn(|i| a[i] | b[i])
-}
-
-fn without(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
-    core::array::from_fn(|i| a[i] & !b[i])
 }
 
 /// Calls `visit` for each square that the parcel touches, with the pixels of the parcel inside it:
@@ -179,10 +144,4 @@ fn for_each_square(
             visit(&entry, &mut inside);
         }
     }
-}
-
-/// Storage entry of a parcel in a picture. The key is a hash because the names are long.
-fn sight(env: &Env, parcel: &Parcel, picture: &Picture) -> Storage {
-    let name: Bytes = (parcel.clone(), picture.clone()).to_xdr(env);
-    Storage::Sight(env.crypto().sha256(&name).to_bytes())
 }

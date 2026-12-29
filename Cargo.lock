@@ -312,6 +312,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "canopee-radar"
+version = "0.1.0"
+dependencies = [
+ "canopee-core",
+ "canopee-prover",
+ "canopee-reader",
+ "canopee-reader-interface",
+ "canopee-testkit",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "canopee-reader"
 version = "0.1.0"
 dependencies = [
@@ -343,6 +355,8 @@ dependencies = [
  "canopee-core",
  "canopee-prover",
  "canopee-reader-interface",
+ "num-bigint",
+ "sha2",
  "soroban-sdk",
 ]
 

@@ -39,7 +39,7 @@ fn a_check_fits_in_one_transaction() {
                     evidence.origin = Origin::Recorded;
                 }
                 env.cost_estimate().budget().reset_unlimited();
-                reader.observe(&evidence, &parcel);
+                reader.read(&evidence, &parcel);
                 line += &format!("  {side}: {} M", cost() / 1_000_000);
                 assert!(side > 9 || cost() < LIMIT, "{line}");
             }
@@ -61,6 +61,6 @@ fn absurd_evidence_gets_a_named_refusal() {
     let mut evidence = testkit::evidence(&env, 20260822, &parcel);
     evidence.near.chunks = u32::MAX;
     evidence.near.spans = Bytes::from_array(&env, &[0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
-    let refusal = reader.try_observe(&evidence, &parcel).unwrap_err().unwrap();
+    let refusal = reader.try_read(&evidence, &parcel).unwrap_err().unwrap();
     assert_eq!(refusal, ReaderError::MalformedProof);
 }

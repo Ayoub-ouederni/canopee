@@ -29,6 +29,22 @@ pub struct Span {
     pub end: u32,
 }
 
+impl Span {
+    /// Reads pairs of 32-bit big-endian numbers.
+    pub fn list(bytes: &[u8]) -> Result<Vec<Self>> {
+        let (numbers, rest) = bytes.as_chunks();
+        let (pairs, odd) = numbers.as_chunks::<2>();
+        if !rest.is_empty() || !odd.is_empty() {
+            return Err(Error::MalformedProof);
+        }
+        let span = |pair: &[[u8; 4]; 2]| {
+            let [start, end] = pair.map(u32::from_be_bytes);
+            Self { start, end }
+        };
+        Ok(pairs.iter().map(span).collect())
+    }
+}
+
 /// Some chunks of a file, with what is needed to check them.
 #[derive(Clone, Copy, Debug)]
 pub struct Proof<'a> {

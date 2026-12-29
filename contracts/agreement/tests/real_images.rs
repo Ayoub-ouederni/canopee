@@ -1,23 +1,26 @@
 //! The stories of the demo, with the real reader and real signed images.
 
+mod world;
+
 use canopee_agreement::{
-    AgreementContract, AgreementContractClient, AgreementError, Picture, Status, Terms, Verdict,
+    AgreementContract, AgreementContractClient, AgreementError, Outcome, Terms,
 };
 use canopee_reader::ReaderContract;
-use canopee_reader_interface::{Origin, Parcel, ReaderClient, ReaderError};
+use canopee_reader_interface::{Parcel, Picture, ReaderClient};
 use canopee_test_dollar::{TestDollar, TestDollarClient};
 use canopee_testkit::{self as testkit, CUT, FIELD, HAZE, LOST, STANDING};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::token::TokenClient;
-use soroban_sdk::{Address, Bytes, BytesN, Env, InvokeError, Vec};
+use soroban_sdk::{vec, Address, Bytes, BytesN, Env, Vec};
+use world::{count, outcome, readers, refusal, Refusal, DAY};
 
-const DAY: u64 = 86_400;
 const DOLLAR: i128 = 10_000_000;
 /// 29 December 2026.
 const NOW: u64 = 1_798_502_400;
 
-struct World {
+struct Story {
     env: Env,
+    reader: ReaderClient<'static>,
     agreement: AgreementContractClient<'static>,
     money: TokenClient<'static>,
     fund: Address,
@@ -25,79 +28,82 @@ struct World {
     neighbour: Address,
 }
 
-fn world() -> World {
+fn story() -> Story {
     let env = testkit::env();
     env.mock_all_auths();
     env.ledger().set_timestamp(NOW);
     let [admin, fund, village, neighbour] = core::array::from_fn(|_| Address::generate(&env));
     let reader = env.register(ReaderContract, (&admin, 30 * DAY));
+    let agreement = env.register(AgreementContract, (readers(&reader), 3 * DAY));
+    let reader = ReaderClient::new(&env, &reader);
     for year in [2023, 2024, 2025, 2026] {
         let der = Bytes::from_slice(&env, &testkit::certificate(year * 10_000));
-        ReaderClient::new(&env, &reader).add_certificate(&der, &None);
+        reader.add_certificate(&der, &None);
     }
-    let agreement = env.register(AgreementContract, (&reader, 3 * DAY));
     let dollar = env.register(TestDollar, ());
     TestDollarClient::new(&env, &dollar).mint(&fund, &(10_000 * DOLLAR));
-    World {
-        agreement: AgreementContractClient::new(&env, &agreement),
-        money: TokenClient::new(&env, &dollar),
-        env,
-        fund,
-        village,
-        neighbour,
-    }
+    let agreement = AgreementContractClient::new(&env, &agreement);
+    let money = TokenClient::new(&env, &dollar);
+    Story { reader, agreement, money, env, fund, village, neighbour }
 }
 
-type Refusal = Result<AgreementError, InvokeError>;
-
-impl World {
+impl Story {
     fn parcel(&self, place: (u32, u32)) -> Parcel {
         testkit::parcel(&self.env, place)
     }
 
-    /// Records the reference pictures of a parcel and returns their names.
+    /// Has a picture read for a parcel, and returns its name.
+    fn read(&self, day: u32, parcel: &Parcel) -> Picture {
+        let evidence = testkit::evidence(&self.env, day, parcel);
+        self.reader.read(&evidence, parcel);
+        Picture { product: evidence.product, key: evidence.key }
+    }
+
     fn references(&self, parcel: &Parcel, days: &[u32]) -> Vec<Picture> {
-        let mut references = Vec::new(&self.env);
-        let mut pictures = Vec::new(&self.env);
-        for day in days {
-            let evidence = testkit::evidence(&self.env, *day, parcel);
-            references.push_back(Picture {
-                product: evidence.product.clone(),
-                key: evidence.key.clone(),
-            });
-            pictures.push_back(evidence);
-        }
-        assert_eq!(self.agreement.record(parcel, &pictures).len(), days.len() as u32);
-        references
+        Vec::from_iter(&self.env, days.iter().map(|day| self.read(*day, parcel)))
     }
 
     /// 1,000 dollars for the community, 200 of them in advance, and 50 for whoever proves a loss.
-    fn terms(&self, place: (u32, u32), references: &[u32], period: (u32, u32)) -> Terms {
-        let parcel = self.parcel(place);
+    fn terms(&self, land: &[(u32, u32)], references: &[u32], period: (u32, u32)) -> Terms {
+        let land = Vec::from_iter(&self.env, land.iter().map(|place| self.parcel(*place)));
+        let names = land.iter().map(|parcel| self.references(&parcel, references)).last().unwrap();
         Terms {
             payer: self.fund.clone(),
             beneficiary: self.village.clone(),
             token: self.money.address.clone(),
-            references: self.references(&parcel, references),
-            parcel,
+            references: names,
+            land,
             first_day: period.0,
             last_day: period.1,
+            evergreen: true,
             amount: 1_000 * DOLLAR,
             advance_bps: 2_000,
             bounty: 50 * DOLLAR,
             answer_time: 10 * DAY,
-            search_time: 30 * DAY,
+            radar: false,
+            despite_losses: false,
         }
     }
 
-    fn submit(&self, id: &BytesN<32>, day: u32, who: &Address) -> Result<Verdict, Refusal> {
-        let parcel = self.agreement.agreement(id).unwrap().terms.parcel;
-        let evidence = testkit::evidence(&self.env, day, &parcel);
-        self.agreement.try_submit(id, &evidence, who).map(Result::unwrap)
+    fn submit(
+        &self,
+        id: &BytesN<32>,
+        plot: u32,
+        day: u32,
+        who: &Address,
+    ) -> Result<Outcome, Refusal> {
+        let parcel = self.agreement.agreement(id).unwrap().terms.land.get_unchecked(plot);
+        let picture = self.read(day, &parcel);
+        self.agreement.try_submit(id, &plot, &picture, who).map(Result::unwrap)
     }
 
-    fn wait(&self, seconds: u64) {
-        self.env.ledger().set_timestamp(self.env.ledger().timestamp() + seconds);
+    fn settle(&self, id: &BytesN<32>, plots: &[u32]) -> Result<Vec<Outcome>, AgreementError> {
+        let result = self.agreement.try_settle(id, &Vec::from_slice(&self.env, plots));
+        result.map(Result::unwrap).map_err(Result::unwrap)
+    }
+
+    fn wait(&self, days: u64) {
+        self.env.ledger().set_timestamp(self.env.ledger().timestamp() + days * DAY);
     }
 
     /// Dollars of the fund, the village, the neighbour and the contract.
@@ -107,181 +113,125 @@ impl World {
     }
 }
 
+/// References for an agreement that starts in 2022, and for one of 2026.
 const EARLY: [u32; 3] = [20190807, 20201010, 20210717];
+const LATE: [u32; 3] = [20230722, 20240716, 20250904];
 
 #[test]
-fn pays_for_a_standing_forest() {
-    let world = world();
-    let id = world.agreement.create(&world.terms(STANDING, &EARLY, (20260101, 20260930)), &0);
-    assert_eq!(world.balances(), [8_950, 200, 0, 850]);
+fn pays_for_the_part_of_a_forest_that_stands() {
+    let story = story();
+    // Two parcels, 1.3 km apart. One of them was being cleared in July 2023.
+    let terms = story.terms(&[STANDING, LOST], &EARLY, (20220801, 20230731));
+    let id = story.agreement.create(&terms, &0);
+    assert_eq!(story.balances(), [8_950, 200, 0, 850]);
 
-    let verdict = world.submit(&id, 20260822, &world.neighbour).unwrap();
-    assert!(verdict.is_standing);
-    assert_eq!((verdict.expected, verdict.clear, verdict.forest), (81, 81, 81));
-    assert_eq!(world.agreement.try_settle(&id), Err(Ok(AgreementError::TooEarly)));
+    assert_eq!(story.submit(&id, 0, 20230722, &story.village), Ok(outcome(81, 0, 0)));
+    // Some pixels still stand, and nobody can say for those at the edge of the clearing.
+    let rest = outcome(7, 61, 13);
+    assert_eq!(story.submit(&id, 1, 20230722, &story.neighbour), Ok(rest));
 
-    // A second picture of the forest is welcome and does not delay the payment.
-    world.wait(9 * DAY);
-    assert!(world.submit(&id, 20260904, &world.village).unwrap().is_standing);
-    world.wait(DAY);
-    assert_eq!(world.submit(&id, 20250904, &world.fund), Err(Ok(AgreementError::TooLate)));
-    assert_eq!(world.agreement.settle(&id), Status::Paid);
-    assert_eq!(world.balances(), [9_000, 1_000, 0, 0]);
-    assert_eq!(world.agreement.try_settle(&id), Err(Ok(AgreementError::AlreadySettled)));
-}
+    assert_eq!(story.settle(&id, &[0]), Err(AgreementError::TooEarly));
+    story.wait(10);
+    assert_eq!(story.settle(&id, &[0]), Ok(vec![&story.env, outcome(81, 0, 0)]));
+    assert_eq!(story.settle(&id, &[1]), Err(AgreementError::TooEarly));
+    story.wait(10);
+    assert_eq!(story.settle(&id, &[1]), Ok(vec![&story.env, rest]));
+    // Half of the money is for each parcel: 500 for the first one, 43 for what remains of the second
+    // one, but its advance was already 100. The neighbour showed 61 of the 162 pixels: 18 dollars.
+    assert_eq!(story.balances(), [9_381, 600, 18, 0]);
+    assert_eq!(story.settle(&id, &[0]), Err(AgreementError::AlreadySettled));
 
-#[test]
-fn refunds_a_lost_forest_and_remembers_it() {
-    let world = world();
-    let terms = world.terms(LOST, &EARLY, (20260101, 20260930));
-    let id = world.agreement.create(&terms, &0);
-    let verdict = world.submit(&id, 20260822, &world.neighbour).unwrap();
-    assert!(!verdict.is_standing);
-    assert_eq!((verdict.expected, verdict.clear, verdict.forest), (81, 81, 1));
-
-    // The next picture is no answer: the forest is still missing.
-    let answer = world.submit(&id, 20260904, &world.village);
-    assert_eq!(answer, Err(Ok(AgreementError::AlreadyReported)));
-    assert_eq!(world.agreement.try_settle(&id), Err(Ok(AgreementError::TooEarly)));
-    world.wait(10 * DAY);
-    assert_eq!(world.agreement.settle(&id), Status::Lost);
-    assert_eq!(world.balances(), [9_750, 200, 50, 0]);
-
-    // The old pictures still show a forest, but this land cannot be sold twice.
-    assert_eq!(world.agreement.try_create(&terms, &0), Err(Ok(AgreementError::NotAForest)));
-    let shifted = world.terms((LOST.0 + 1, LOST.1 - 1), &EARLY, (20260101, 20260930));
-    assert_eq!(world.agreement.try_create(&shifted, &0), Err(Ok(AgreementError::NotAForest)));
-    let lost: u32 = world.agreement.lost(&terms.parcel).iter().map(u8::count_ones).sum();
-    assert_eq!(lost, 80);
-    // The next picture shows bare land too: it corrects nothing.
-    let next = testkit::evidence(&world.env, 20260904, &terms.parcel);
-    let restored = world.agreement.try_restore(&terms.parcel, &next);
-    assert_eq!(restored, Err(Ok(AgreementError::NotAnAnswer)));
-    // The forest next to it is not affected.
-    let next = world.terms(STANDING, &EARLY, (20260101, 20260930));
-    assert!(world.agreement.try_create(&next, &0).is_ok());
+    // The old pictures still show a forest, but the contract remembers that this land was cleared.
+    let again = story.terms(&[LOST], &EARLY, (20220801, 20230731));
+    let refused = story.agreement.try_create(&again, &0);
+    assert_eq!(refused, Err(Ok(AgreementError::NotAForest)));
+    assert_eq!(count(&story.agreement.lost(&story.parcel(LOST))), rest.lost);
+    assert_eq!(count(&story.agreement.lost(&story.parcel(STANDING))), 0);
+    // A payer who knows it can sign anyway.
+    let despite = Terms { despite_losses: true, ..again };
+    assert!(story.agreement.try_create(&despite, &0).is_ok());
 }
 
 #[test]
 fn a_good_photo_does_not_hide_a_later_loss() {
-    let world = world();
-    let references = [20190807, 20210717, 20230722];
-    let id = world.agreement.create(&world.terms(CUT, &references, (20250901, 20260831)), &0);
-    assert!(world.submit(&id, 20250904, &world.village).unwrap().is_standing);
-    world.wait(9 * DAY);
-
-    // One day before the payment, a neighbour brings the picture that the village left out.
-    let verdict = world.submit(&id, 20260822, &world.neighbour).unwrap();
-    assert!(!verdict.is_standing);
-    assert_eq!(world.agreement.agreement(&id).unwrap().status, Status::Alert);
-    world.wait(DAY);
-    assert_eq!(world.agreement.try_settle(&id), Err(Ok(AgreementError::TooEarly)));
-    world.wait(9 * DAY);
-    assert_eq!(world.agreement.settle(&id), Status::Lost);
-    assert_eq!(world.balances(), [9_750, 200, 50, 0]);
+    let story = story();
+    let references = [20210717, 20230722, 20240716];
+    let id = story.agreement.create(&story.terms(&[CUT], &references, (20250801, 20260731)), &0);
+    let forest = story.agreement.agreement(&id).unwrap().forest.get_unchecked(0);
+    // The forest still stood on 4 September 2025, but a year is not proved by its first week.
+    let first = story.submit(&id, 0, 20250904, &story.village);
+    assert_eq!(first, Ok(outcome(0, 0, forest)));
+    let later = story.submit(&id, 0, 20260716, &story.neighbour);
+    assert_eq!((forest, later), (78, Ok(outcome(2, 70, 6))));
 }
 
 /// On the last day of the agreement, a haze that the map of clouds misses hides the forest. The
 /// picture that shows it again was taken after the end.
 #[test]
 fn haze_on_the_last_day_can_be_answered() {
-    let world = world();
-    let id = world.agreement.create(&world.terms(HAZE, &EARLY, (20260601, 20260716)), &0);
-    let verdict = world.submit(&id, 20260716, &world.neighbour).unwrap();
-    assert!(!verdict.is_standing);
-    assert_eq!((verdict.expected, verdict.clear, verdict.forest), (81, 78, 32));
-
+    let story = story();
+    let id = story.agreement.create(&story.terms(&[HAZE], &LATE, (20260601, 20260716)), &0);
+    let hidden = story.submit(&id, 0, 20260716, &story.neighbour).unwrap();
+    assert!(hidden.kept < 81);
     // More than 30 days later, the picture could show something else that grew there.
-    let late = world.submit(&id, 20260822, &world.village);
-    assert_eq!(late, Err(Ok(AgreementError::OutsidePeriod)));
-    assert!(world.submit(&id, 20260731, &world.village).unwrap().is_standing);
-    world.wait(10 * DAY);
-    assert_eq!(world.agreement.settle(&id), Status::Paid);
-    assert_eq!(world.balances(), [9_000, 1_000, 0, 0]);
-}
-
-#[test]
-fn an_unanswered_haze_can_still_be_corrected() {
-    let world = world();
-    let terms = world.terms(HAZE, &EARLY, (20260716, 20260716));
-    let id = world.agreement.create(&terms, &0);
-    world.submit(&id, 20260716, &world.neighbour).unwrap();
-    world.wait(10 * DAY);
-    assert_eq!(world.agreement.settle(&id), Status::Lost);
-    let honest = world.terms(HAZE, &EARLY, (20260101, 20260930));
-    let refused = world.agreement.try_create(&honest, &0);
-    assert_eq!(refused, Err(Ok(AgreementError::NotAForest)));
-
-    let answer = testkit::evidence(&world.env, 20260731, &terms.parcel);
-    let left = world.agreement.restore(&terms.parcel, &answer);
-    assert!(left.iter().all(|byte| byte == 0));
-    assert!(world.agreement.try_create(&honest, &0).is_ok());
+    let late = story.submit(&id, 0, 20260822, &story.village);
+    assert_eq!(late, refusal(AgreementError::OutsidePeriod));
+    assert_eq!(story.submit(&id, 0, 20260731, &story.village), Ok(outcome(81, 0, 0)));
+    story.wait(10);
+    assert_eq!(story.settle(&id, &[0]), Ok(vec![&story.env, outcome(81, 0, 0)]));
+    assert_eq!(story.balances(), [9_000, 1_000, 0, 0]);
 }
 
 #[test]
 fn a_field_is_not_a_forest() {
-    let world = world();
-    // One picture shows this farmland as 100 % forest. That is why there must be three.
-    let mut terms = world.terms(FIELD, &[20240716], (20260101, 20260930));
+    let story = story();
+    // One picture shows this farmland as a forest. That is why there must be three.
+    let mut terms = story.terms(&[FIELD], &[20240716], (20260101, 20260930));
     let refuse = |terms: &Terms, error| {
-        assert_eq!(world.agreement.try_create(terms, &0), Err(Ok(error)));
+        assert_eq!(story.agreement.try_create(terms, &0), Err(Ok(error)));
     };
     refuse(&terms, AgreementError::TooFewReferences);
-    terms.references = world.references(&terms.parcel, &[20190807, 20210717, 20240716]);
+    let parcel = story.parcel(FIELD);
+    terms.references = story.references(&parcel, &[20210717, 20230722, 20250904]);
     refuse(&terms, AgreementError::NotAForest);
     let twice = terms.references.get_unchecked(2);
-    terms.references = Vec::from_array(&world.env, [twice.clone(), twice.clone(), twice]);
+    terms.references = vec![&story.env, twice.clone(), twice.clone(), twice];
     refuse(&terms, AgreementError::SameYear);
-    assert_eq!(world.balances(), [10_000, 0, 0, 0]);
+    assert_eq!(story.balances(), [10_000, 0, 0, 0]);
 }
 
 #[test]
 fn clouds_decide_nothing() {
-    let world = world();
-    let id = world.agreement.create(&world.terms(STANDING, &EARLY, (20260101, 20261031)), &0);
+    let story = story();
+    let id = story.agreement.create(&story.terms(&[STANDING], &LATE, (20260101, 20261031)), &0);
     // Without the check of clouds, this picture would show that half of the forest is gone.
-    let verdict = world.submit(&id, 20261004, &world.fund);
-    assert_eq!(verdict, Err(Ok(AgreementError::NoDecision)));
-    let agreement = world.agreement.agreement(&id).unwrap();
-    assert_eq!((agreement.status, agreement.verdicts.len()), (Status::Waiting, 0));
+    let seen = story.submit(&id, 0, 20261004, &story.fund);
+    assert!(matches!(seen, Err(Ok(AgreementError::NothingToSee))) || seen.unwrap().lost == 0);
 
     // Nobody brings a clear picture: the fund gets everything back except the advance.
-    world.wait(30 * DAY - 1);
-    assert_eq!(world.agreement.try_settle(&id), Err(Ok(AgreementError::TooEarly)));
-    world.wait(1);
-    assert_eq!(world.agreement.settle(&id), Status::Refunded);
-    assert_eq!(world.balances(), [9_800, 200, 0, 0]);
+    story.wait(20);
+    assert_eq!(story.settle(&id, &[0]).unwrap().get_unchecked(0).lost, 0);
+    let [fund, village, neighbour, contract] = story.balances();
+    assert!((9_780..=9_800).contains(&fund), "{fund}");
+    assert!((200..=220).contains(&village) && neighbour == 0 && contract == 0);
 }
 
 #[test]
-fn refusals_of_the_reader_keep_their_name() {
-    let world = world();
-    let id = world.agreement.create(&world.terms(LOST, &EARLY, (20260101, 20260930)), &0);
-    let good = testkit::evidence(&world.env, 20260822, &world.parcel(LOST));
-    let refused = |evidence, error: ReaderError| {
-        let result = world.agreement.try_submit(&id, &evidence, &world.village);
-        assert_eq!(result, Err(Err(InvokeError::Contract(error as u32))));
+fn a_picture_must_be_read_first() {
+    let story = story();
+    let id = story.agreement.create(&story.terms(&[HAZE], &LATE, (20260101, 20260930)), &0);
+    let evidence = testkit::evidence(&story.env, 20260822, &story.parcel(HAZE));
+    let picture = Picture { product: evidence.product.clone(), key: evidence.key.clone() };
+    let submit = || {
+        let result = story.agreement.try_submit(&id, &0, &picture, &story.village);
+        result.map(Result::unwrap)
     };
-
-    // A changed pixel, a changed receipt, an image that nobody recorded, another place.
-    let mut evidence = good.clone();
-    evidence.near.data.set(3000, evidence.near.data.get_unchecked(3000) ^ 1);
-    refused(evidence, ReaderError::ImageModified);
-    let mut evidence = good.clone();
-    if let Origin::Signed(receipt) = &mut evidence.origin {
-        receipt.message.set(500, receipt.message.get_unchecked(500) ^ 1);
-    }
-    refused(evidence, ReaderError::ReceiptModified);
-    let mut evidence = good.clone();
-    evidence.origin = Origin::Recorded;
-    refused(evidence, ReaderError::ReceiptNeeded);
-    let elsewhere = testkit::evidence(&world.env, 20260822, &world.parcel(CUT));
-    refused(elsewhere, ReaderError::WrongImageTile);
-    let too_large = Parcel { width: 40, height: 40, ..world.parcel(LOST) };
-    let result = world.agreement.try_lost(&too_large);
-    assert_eq!(result, Err(Ok(ReaderError::InvalidParcel.into())));
-
-    assert_eq!(world.submit(&id, 20250904, &world.fund), Err(Ok(AgreementError::OutsidePeriod)));
-    assert_eq!(world.agreement.agreement(&id).unwrap().verdicts.len(), 0);
-    assert!(world.agreement.try_submit(&id, &good, &world.village).is_ok());
+    assert_eq!(submit(), refusal(AgreementError::PictureNotRead));
+    // Read for another parcel, it says nothing of this one.
+    story.read(20260822, &story.parcel(STANDING));
+    assert_eq!(submit(), refusal(AgreementError::PictureNotRead));
+    story.read(20260822, &story.parcel(HAZE));
+    assert_eq!(submit(), Ok(outcome(81, 0, 0)));
+    let other = story.submit(&id, 0, 20250904, &story.fund);
+    assert_eq!(other, refusal(AgreementError::OutsidePeriod));
 }

@@ -21,6 +21,7 @@ pub mod date;
 mod error;
 pub mod jp2;
 pub mod parcel;
+pub mod radar;
 pub mod receipt;
 pub mod rsa;
 pub mod rule;

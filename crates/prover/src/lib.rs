@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod bytes;
+pub mod radar;
 
 use canopee_core::blake3::{left_size, spans, to_bytes, Hash, Proof, Span, VerifiedFile, CHUNK};
 use canopee_core::jp2::format::{Kind, HEADER_LENGTH};

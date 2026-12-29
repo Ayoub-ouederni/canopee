@@ -1,11 +1,14 @@
 //! The contract on real images: what it reads, and everything that it must refuse.
 
+use canopee_core::rule::{FOREST, HIDDEN};
 use canopee_core::x509::{Certificate, AUTHORITIES};
 use canopee_reader::ReaderContract;
-use canopee_reader_interface::{Evidence, Origin, Parcel, ReaderClient, ReaderError, Receipt};
+use canopee_reader_interface::{
+    Evidence, Origin, Parcel, PhotosClient, Picture, ReaderClient, ReaderError, Receipt,
+};
 use canopee_testkit::{self as testkit, CUT, DAYS, FIELD, HAZE, LOST, STANDING};
 use soroban_sdk::testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke};
-use soroban_sdk::{Address, Bytes, BytesN, Env, IntoVal, String, Symbol};
+use soroban_sdk::{vec, Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Vec};
 
 const DAY: u64 = 86_400;
 /// 29 December 2026.
@@ -56,21 +59,21 @@ impl World {
         testkit::evidence(&self.env, day, &self.parcel(place))
     }
 
-    /// Percentages of clear pixels and of forest pixels.
-    fn observe(&self, day: u32, place: (u32, u32)) -> (u32, u32) {
-        let seen = self.reader.observe(&self.evidence(day, place), &self.parcel(place));
+    /// Percentages of clear pixels, and of clear pixels that look like a forest.
+    fn read(&self, day: u32, place: (u32, u32)) -> (u32, u32) {
+        let seen = self.reader.read(&self.evidence(day, place), &self.parcel(place));
         assert_eq!(seen.acquired_on, day);
         assert!(seen.certified);
-        assert_eq!((seen.clear.len(), seen.forest.len()), (11, 11));
-        let percent = |bits: &Bytes| {
-            let count: u32 = bits.iter().map(u8::count_ones).sum();
+        assert_eq!(seen.index.len(), 81);
+        let percent = |counts: fn(u8) -> bool| {
+            let count = seen.index.iter().filter(|index| counts(*index)).count() as u32;
             (count * 100 + 40) / 81
         };
-        (percent(&seen.clear), percent(&seen.forest))
+        (percent(|index| index != HIDDEN), percent(|index| index != HIDDEN && index >= FOREST))
     }
 
     fn refuse(&self, evidence: &Evidence, parcel: &Parcel, error: ReaderError) {
-        let result = self.reader.try_observe(evidence, parcel);
+        let result = self.reader.try_read(evidence, parcel);
         assert_eq!(result.unwrap_err().unwrap(), error);
     }
 
@@ -112,18 +115,49 @@ fn reads_eight_years_of_images() {
     for (place, forest) in expected {
         for (day, forest) in DAYS.into_iter().zip(forest) {
             // These two days are cloudy over some parcels only.
-            let clear = match (day, place) {
-                (20201010, CUT) => 0,
-                (20260716, STANDING) => 98,
-                (20260716, LOST) => 2,
-                (20260716, CUT | HAZE) => 96,
-                _ => 100,
+            let expected = match (day, place) {
+                (20201010, CUT) => (0, 0),
+                (20260716, STANDING) => (98, 98),
+                (20260716, LOST) => (2, 0),
+                (20260716, CUT | HAZE) => (96, forest),
+                _ => (100, forest),
             };
-            assert_eq!(world.observe(day, place), (clear, forest), "{place:?} {day}");
+            assert_eq!(world.read(day, place), expected, "{place:?} {day}");
         }
     }
-    // Clouds: half of a standing forest seems to be missing, and the contract sees why.
-    assert_eq!(world.observe(20261004, STANDING), (1, 51));
+    // Clouds: the picture says nothing of nearly all of the forest.
+    assert_eq!(world.read(20261004, STANDING), (1, 1));
+}
+
+#[test]
+fn remembers_what_it_read_for_some_days() {
+    let world = World::with_keys();
+    let env = &world.env;
+    let (standing, lost) = (world.parcel(STANDING), world.parcel(LOST));
+    let [one, other] = [20210717, 20260822].map(|day| {
+        let evidence = world.evidence(day, STANDING);
+        Picture { product: evidence.product, key: evidence.key }
+    });
+    let ask = |land: &[&Parcel], pictures: &[&Picture]| {
+        let land = Vec::from_iter(env, land.iter().map(|parcel| (*parcel).clone()));
+        let pictures = Vec::from_iter(env, pictures.iter().map(|picture| (*picture).clone()));
+        PhotosClient::new(env, &world.reader.address).seen(&land, &pictures)
+    };
+    assert_eq!(ask(&[&standing], &[&one]), vec![env, None]);
+    let first = world.reader.read(&world.evidence(20210717, STANDING), &standing);
+    let second = world.reader.read(&world.evidence(20260822, LOST), &lost);
+    // Every picture of the first parcel, then every picture of the second one.
+    let all = ask(&[&standing, &lost], &[&one, &other]);
+    assert_eq!(all, vec![env, Some(first.clone()), None, None, Some(second)]);
+    // Neither another place nor another key.
+    let next = Parcel { column: standing.column + 1, ..standing.clone() };
+    let forged = Picture { key: BytesN::from_array(env, &[7; 32]), ..one.clone() };
+    assert_eq!(ask(&[&next], &[&one]), vec![env, None]);
+    assert_eq!(ask(&[&standing], &[&forged]), vec![env, None]);
+    env.ledger().with_mut(|ledger| ledger.sequence_number += 29 * 17_280);
+    assert_eq!(ask(&[&standing], &[&one]), vec![env, Some(first)]);
+    env.ledger().with_mut(|ledger| ledger.sequence_number += 2 * 17_280);
+    assert_eq!(ask(&[&standing], &[&one]), vec![env, None]);
 }
 
 #[test]
@@ -144,10 +178,10 @@ fn remembers_receipts() {
     assert!(!world.reader.is_recorded(&evidence.product, &evidence.key));
 
     evidence.origin = signed;
-    let first = world.reader.observe(&evidence, &world.parcel(LOST));
+    let first = world.reader.read(&evidence, &world.parcel(LOST));
     assert!(world.reader.is_recorded(&evidence.product, &evidence.key));
     evidence.origin = Origin::Recorded;
-    assert_eq!(world.reader.observe(&evidence, &world.parcel(LOST)), first);
+    assert_eq!(world.reader.read(&evidence, &world.parcel(LOST)), first);
 
     // A receipt that comes with a known image is still checked.
     let mut modified = world.evidence(20260822, LOST);
@@ -159,7 +193,7 @@ fn remembers_receipts() {
     // Another parcel of the same image does not need the receipt either.
     let mut other = world.evidence(20260822, STANDING);
     other.origin = Origin::Recorded;
-    assert!(world.reader.try_observe(&other, &world.parcel(STANDING)).is_ok());
+    assert!(world.reader.try_read(&other, &world.parcel(STANDING)).is_ok());
 }
 
 #[test]
@@ -212,7 +246,7 @@ fn refuses_modified_evidence() {
     world.refuse(&other_key, &parcel, ReaderError::ReceiptModified);
 
     // The untouched evidence still works, so each refusal was caused by its own change.
-    assert!(world.reader.try_observe(&good, &parcel).is_ok());
+    assert!(world.reader.try_read(&good, &parcel).is_ok());
 }
 
 #[test]
@@ -221,10 +255,10 @@ fn refuses_another_parcel() {
     let evidence = world.evidence(20260822, LOST);
     // The pieces for the lost forest also cover the standing one, 1.3 km away. Using them there
     // gives the true answer for that place: evidence cannot be bent, it can only be missing.
-    let seen = world.reader.observe(&evidence, &world.parcel(STANDING));
+    let seen = world.reader.read(&evidence, &world.parcel(STANDING));
     assert_eq!(
         seen,
-        world.reader.observe(&world.evidence(20260822, STANDING), &world.parcel(STANDING))
+        world.reader.read(&world.evidence(20260822, STANDING), &world.parcel(STANDING))
     );
     world.refuse(&evidence, &world.parcel((1540, 1170)), ReaderError::MissingPiece);
     world.refuse(&evidence, &world.parcel(CUT), ReaderError::WrongImageTile);
@@ -266,7 +300,7 @@ fn anyone_can_add_a_certified_key() {
     // After its own end, the authority is not trusted for new keys. Known keys still work.
     world.env.ledger().set_timestamp(NOW + 310 * DAY);
     assert_eq!(world.add_certificate(20240000), Err(ReaderError::AuthorityExpired));
-    world.observe(20260822, LOST);
+    world.read(20260822, LOST);
 }
 
 /// Copernicus already uses Let's Encrypt for the website of the same service. If it signs receipts
@@ -331,15 +365,15 @@ fn announced_keys_wait_and_stay_marked() {
     world.env.ledger().set_timestamp(NOW + KEY_DELAY - 1);
     world.refuse(&evidence, &parcel, ReaderError::KeyNotActive);
     world.env.ledger().set_timestamp(NOW + KEY_DELAY);
-    assert!(!world.reader.observe(&evidence, &parcel).certified);
+    assert!(!world.reader.read(&evidence, &parcel).certified);
     assert_eq!(world.cancel(&id), Err(ReaderError::KeyActive));
     // An image taken after the end of the key is refused.
     world.refuse(&world.evidence(20260904, LOST), &parcel, ReaderError::KeyExpired);
 
     // A certificate then confirms the same key, and gives it its real end.
     assert_eq!(world.add_certificate(20260000), Ok(id.clone()));
-    assert!(world.reader.observe(&evidence, &parcel).certified);
-    assert!(world.reader.try_observe(&world.evidence(20260904, LOST), &parcel).is_ok());
+    assert!(world.reader.read(&evidence, &parcel).certified);
+    assert!(world.reader.try_read(&world.evidence(20260904, LOST), &parcel).is_ok());
     assert_eq!(world.cancel(&id), Err(ReaderError::KeyActive));
 }
 

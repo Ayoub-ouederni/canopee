@@ -1,0 +1,25 @@
+[package]
+name = "canopee-radar"
+description = "Stellar contract that measures the echo of forests in signed Sentinel-1 radar images."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+canopee-core.workspace = true
+canopee-reader-interface.workspace = true
+soroban-sdk = { workspace = true, features = ["alloc"] }
+
+[dev-dependencies]
+canopee-prover.workspace = true
+canopee-reader.workspace = true
+canopee-testkit.workspace = true
+soroban-sdk = { workspace = true, features = ["alloc", "testutils"] }
+
+[lints]
+workspace = true
