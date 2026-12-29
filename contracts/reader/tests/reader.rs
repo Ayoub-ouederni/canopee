@@ -1,8 +1,9 @@
 //! The contract on real images: what it reads, and everything that it must refuse.
 
+use canopee_core::x509::{Certificate, AUTHORITIES};
 use canopee_reader::ReaderContract;
 use canopee_reader_interface::{Evidence, Origin, Parcel, ReaderClient, ReaderError, Receipt};
-use canopee_testkit::{self as testkit, CUT, DAYS, FIELD, LOST, STANDING};
+use canopee_testkit::{self as testkit, CUT, DAYS, FIELD, HAZE, LOST, STANDING};
 use soroban_sdk::testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{Address, Bytes, BytesN, Env, IntoVal, String, Symbol};
 
@@ -37,8 +38,14 @@ impl World {
     }
 
     fn add_certificate(&self, day: u32) -> Result<BytesN<32>, ReaderError> {
-        let der = Bytes::from_slice(&self.env, &testkit::certificate(day));
-        self.reader.try_add_certificate(&der).map(Result::unwrap).map_err(Result::unwrap)
+        self.add(&testkit::certificate(day), None)
+    }
+
+    fn add(&self, der: &[u8], intermediate: Option<&[u8]>) -> Result<BytesN<32>, ReaderError> {
+        let der = Bytes::from_slice(&self.env, der);
+        let intermediate = intermediate.map(|der| Bytes::from_slice(&self.env, der));
+        let result = self.reader.try_add_certificate(&der, &intermediate);
+        result.map(Result::unwrap).map_err(Result::unwrap)
     }
 
     fn parcel(&self, place: (u32, u32)) -> Parcel {
@@ -96,15 +103,22 @@ impl World {
 fn reads_eight_years_of_images() {
     let world = World::with_keys();
     let expected = [
-        (STANDING, [100, 100, 100, 100, 100, 100, 100, 100]),
-        (LOST, [100, 100, 100, 20, 0, 0, 1, 0]),
-        (CUT, [100, 15, 96, 98, 99, 100, 7, 5]),
-        (FIELD, [11, 14, 14, 9, 100, 2, 11, 11]),
+        (STANDING, [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]),
+        (LOST, [100, 100, 100, 20, 0, 0, 1, 1, 1, 0]),
+        (CUT, [100, 15, 96, 98, 99, 100, 5, 7, 7, 5]),
+        (HAZE, [100, 100, 100, 100, 100, 100, 40, 100, 100, 100]),
+        (FIELD, [11, 14, 14, 9, 100, 2, 7, 11, 11, 11]),
     ];
     for (place, forest) in expected {
         for (day, forest) in DAYS.into_iter().zip(forest) {
-            // The second image is cloudy over this parcel only.
-            let clear = if place == CUT && day == 20201010 { 0 } else { 100 };
+            // These two days are cloudy over some parcels only.
+            let clear = match (day, place) {
+                (20201010, CUT) => 0,
+                (20260716, STANDING) => 98,
+                (20260716, LOST) => 2,
+                (20260716, CUT | HAZE) => 96,
+                _ => 100,
+            };
             assert_eq!(world.observe(day, place), (clear, forest), "{place:?} {day}");
         }
     }
@@ -222,6 +236,11 @@ fn refuses_another_parcel() {
         let parcel = Parcel { column, row, width, height, ..world.parcel(LOST) };
         world.refuse(&evidence, &parcel, ReaderError::InvalidParcel);
     }
+    // Edges of the tiles of 192 and 256 pixels: 1728 and 1536.
+    for (column, row) in [(1720, 1245), (1728 - 8, 1245), (1644, 1528), (1644, 1728 - 1)] {
+        let parcel = Parcel { column, row, ..world.parcel(LOST) };
+        world.refuse(&evidence, &parcel, ReaderError::ParcelOnEdge);
+    }
 }
 
 #[test]
@@ -234,17 +253,14 @@ fn anyone_can_add_a_certified_key() {
     assert_eq!(key.active_from, NOW);
     assert_eq!(world.add_certificate(2026_0000), Err(ReaderError::KeyExists));
 
-    let add = |der: &[u8]| {
-        let der = Bytes::from_slice(&world.env, der);
-        world.reader.try_add_certificate(&der).unwrap_err().unwrap()
-    };
+    let add = |der: &[u8]| world.add(der, None).unwrap_err();
     // Changing the domain or the key breaks the signature of the authority.
     let mut der = testkit::certificate(20240000);
     let at = der.windows(5).position(|bytes| bytes == b"trace").unwrap();
     der[at] = b'T';
     assert_eq!(add(&der), ReaderError::InvalidCertificate);
     // The authority itself was signed by someone else.
-    assert_eq!(add(canopee_core::x509::AUTHORITY), ReaderError::UnknownAuthority);
+    assert_eq!(add(AUTHORITIES[0]), ReaderError::UnknownAuthority);
     assert_eq!(add(b"not a certificate"), ReaderError::InvalidCertificate);
 
     // After its own end, the authority is not trusted for new keys. Known keys still work.
@@ -253,11 +269,41 @@ fn anyone_can_add_a_certified_key() {
     world.observe(20260822, LOST);
 }
 
+/// Copernicus already uses Let's Encrypt for the website of the same service. If it signs receipts
+/// with such a key one day, anyone can add it.
+#[test]
+fn a_key_can_come_through_an_intermediate() {
+    let world = world();
+    let website = testkit::read("certificates/lets-encrypt-2026-11-27.der");
+    let intermediate = testkit::read("certificates/lets-encrypt-yr1.der");
+    assert_eq!(world.add(&website, None), Err(ReaderError::UnknownAuthority));
+    let own = Some(website.as_slice());
+    assert_eq!(world.add(&website, own), Err(ReaderError::UnknownAuthority));
+    // A pinned authority signed this one, but not for the domain of Copernicus.
+    assert_eq!(world.add(&intermediate, None), Err(ReaderError::WrongDomain));
+    // The intermediate did not sign the other certificates of Copernicus.
+    let other = testkit::certificate(20260000);
+    assert_eq!(world.add(&other, Some(&intermediate)), Err(ReaderError::UnknownAuthority));
+    let mut changed = intermediate.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    assert_eq!(world.add(&website, Some(&changed)), Err(ReaderError::InvalidCertificate));
+
+    let id = world.add(&website, Some(&intermediate)).unwrap();
+    let key = world.reader.key(&id).unwrap();
+    assert_eq!((key.certified, key.valid_until, key.modulus.len()), (true, 20270225, 256));
+
+    // After its own end, the intermediate cannot vouch for anyone.
+    let world = self::world();
+    world.env.ledger().set_timestamp(NOW + 620 * DAY);
+    let late = world.add(&website, Some(&intermediate));
+    assert_eq!(late, Err(ReaderError::AuthorityExpired));
+}
+
 #[test]
 fn announced_keys_wait_and_stay_marked() {
     let world = world();
     let der = testkit::certificate(20260000);
-    let certificate = canopee_core::x509::Certificate::parse(&der).unwrap();
+    let certificate = Certificate::parse(&der).unwrap();
     let modulus = Bytes::from_slice(&world.env, certificate.modulus);
 
     // Nobody else can announce a key.

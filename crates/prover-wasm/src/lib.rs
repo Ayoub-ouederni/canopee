@@ -7,6 +7,7 @@
 
 use canopee_core::jp2::format::Kind;
 use canopee_core::parcel::Parcel;
+use canopee_core::x509::Certificate;
 use canopee_core::{rule, Error, Result};
 use canopee_prover::Pack;
 
@@ -78,6 +79,10 @@ fn answer(operation: u32, message: &[u8]) -> Result<Vec<u8>> {
             let kind = input.kind()?;
             Pack::whole(kind, input.bytes()?)?.root().map(|hash| hash.to_vec())
         }
+        // Whether the contract accepts to read a parcel. An error says why not.
+        6 => input.parcel()?.check().map(|()| vec![]),
+        // RSA modulus of a certificate.
+        7 => Certificate::parse(input.bytes()?).map(|found| found.modulus.to_vec()),
         _ => Err(Error::MalformedProof),
     }
 }

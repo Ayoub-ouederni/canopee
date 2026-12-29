@@ -102,19 +102,19 @@ impl Proof<'_> {
 
     fn check_shape(&self) -> Result<()> {
         let mut previous = None;
-        let mut count = 0usize;
+        let mut count = 0;
         for span in self.spans {
             if span.start >= span.end || previous.is_some_and(|end| span.start <= end) {
                 return Err(Error::MalformedProof);
             }
             previous = Some(span.end);
-            count += (span.end - span.start) as usize;
+            count += (span.end - span.start) as u64;
         }
         // Only the last chunk of the file may be shorter than the others.
         let last = previous.ok_or(Error::MissingPiece)?;
-        let full = count * CHUNK;
-        let short = last == self.chunks && self.data.len() + CHUNK > full && !self.data.is_empty();
-        if last > self.chunks || !(self.data.len() == full || short && self.data.len() < full) {
+        let (given, full) = (self.data.len() as u64, count * CHUNK as u64);
+        let short = last == self.chunks && given < full && full - given < CHUNK as u64;
+        if last > self.chunks || !(given == full || short && given > 0) {
             return Err(Error::MalformedProof);
         }
         Ok(())

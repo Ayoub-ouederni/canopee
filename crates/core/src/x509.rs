@@ -1,18 +1,26 @@
 //! Reads a web certificate to learn which key belongs to `trace.dataspace.copernicus.eu`.
 //!
-//! Copernicus changes its signing key every year. The certificate of each new key is signed by a
-//! public certificate authority, so a contract that knows the authority can accept the new key from
-//! anyone. This module reads the few fields it needs, strictly.
+//! Copernicus changes its signing key at least every year. The certificate of each new key is signed
+//! by a public certificate authority, so a contract that knows the authority can accept the new key
+//! from anyone. This module reads the few fields it needs, strictly.
 
 use crate::{date, rsa, Error, Result};
 
-/// Certificate of the authority that signed every Copernicus certificate since 2023: GeoTrust TLS
-/// RSA CA G1, from <http://cacerts.geotrust.com/GeoTrustTLSRSACAG1.crt>.
-pub const AUTHORITY: &[u8] = include_bytes!("authority.der");
+/// Certificates of the authorities that may vouch for Copernicus. Every computer already trusts
+/// them for the web.
+pub const AUTHORITIES: [&[u8]; 2] = [
+    // GeoTrust TLS RSA CA G1 signed every key that Copernicus used for its receipts since 2023.
+    // From <http://cacerts.geotrust.com/GeoTrustTLSRSACAG1.crt>.
+    include_bytes!("geotrust.der"),
+    // ISRG Root YR, of Let's Encrypt. The website of the same Copernicus service moved to it in
+    // November 2026. From <https://letsencrypt.org/certs/gen-y/root-yr.der>.
+    include_bytes!("isrg-root-yr.der"),
+];
 
 /// Web domain whose key signs the receipts.
 pub const DOMAIN: &[u8] = b"trace.dataspace.copernicus.eu";
 
+const BOOLEAN: u8 = 0x01;
 const INTEGER: u8 = 0x02;
 const BIT_STRING: u8 = 0x03;
 const OCTET_STRING: u8 = 0x04;
@@ -31,6 +39,8 @@ const SHA256_RSA: &[u8] =
 const RSA: &[u8] = &[OBJECT_ID, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, NULL, 0];
 /// subjectAltName, 2.5.29.17
 const ALTERNATIVE_NAMES: &[u8] = &[0x55, 0x1d, 0x11];
+/// basicConstraints, 2.5.29.19
+const BASIC_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x13];
 /// 65537
 const EXPONENT: &[u8] = &[1, 0, 1];
 
@@ -49,6 +59,8 @@ pub struct Certificate<'a> {
     pub valid_until: u32,
     /// RSA modulus of the certified key, without leading zeros.
     pub modulus: &'a [u8],
+    /// Whether the owner may sign certificates for others.
+    pub is_authority: bool,
     names: &'a [u8],
 }
 
@@ -71,14 +83,25 @@ impl<'a> Certificate<'a> {
         let modulus = Self::modulus(fields.next(SEQUENCE)?)?;
         let extensions = fields.next(EXTENSIONS)?;
         fields.end()?;
-        let names = Self::alternative_names(extensions)?;
-        Ok(Self { signed, signature, issuer, subject, valid_until, modulus, names })
+        let (is_authority, names) = Self::extensions(extensions)?;
+        Ok(Self { signed, signature, issuer, subject, valid_until, modulus, is_authority, names })
+    }
+
+    /// The pinned authority that this certificate says it comes from.
+    pub fn authority(&self) -> Result<Certificate<'static>> {
+        for der in AUTHORITIES {
+            let authority = Certificate::parse(der)?;
+            if authority.subject == self.issuer {
+                return Ok(authority);
+            }
+        }
+        Err(Error::UnknownAuthority)
     }
 
     /// Checks that `authority` issued this certificate. `digest` is the SHA-256 of
     /// [`Certificate::signed`]: the caller computes it, because a contract has a faster way.
     pub fn check_issuer(&self, authority: &Certificate, digest: &[u8; 32]) -> Result<()> {
-        if self.issuer != authority.subject {
+        if self.issuer != authority.subject || !authority.is_authority {
             return Err(Error::UnknownAuthority);
         }
         let mut r_squared = [0; 512];
@@ -128,24 +151,30 @@ impl<'a> Certificate<'a> {
         Ok(modulus)
     }
 
-    fn alternative_names(extensions: &'a [u8]) -> Result<&'a [u8]> {
-        // Certificates of authorities have no alternative names.
+    /// Whether the owner is an authority, and its alternative names.
+    fn extensions(extensions: &'a [u8]) -> Result<(bool, &'a [u8])> {
+        let mut is_authority = false;
         let mut names: &[u8] = &[];
         let mut list = Der(extensions).only(SEQUENCE)?;
         while !list.0.is_empty() {
             let mut extension = Der(list.next(SEQUENCE)?);
-            if extension.next(OBJECT_ID)? == ALTERNATIVE_NAMES {
-                // An optional "critical" flag may come before the value.
-                loop {
-                    let (tag, value) = extension.any()?;
-                    if tag == OCTET_STRING {
-                        names = Der(value).only(SEQUENCE)?.0;
-                        break;
-                    }
+            let name = extension.next(OBJECT_ID)?;
+            // An optional "critical" flag may come before the value.
+            let value = loop {
+                if let (OCTET_STRING, value) = extension.any()? {
+                    break Der(value);
                 }
+            };
+            if name == ALTERNATIVE_NAMES {
+                names = value.only(SEQUENCE)?.0;
+            } else if name == BASIC_CONSTRAINTS {
+                // Absent means "no".
+                let mut constraints = value.only(SEQUENCE)?;
+                is_authority =
+                    !constraints.0.is_empty() && constraints.any()? == (BOOLEAN, &[0xff]);
             }
         }
-        Ok(names)
+        Ok((is_authority, names))
     }
 }
 

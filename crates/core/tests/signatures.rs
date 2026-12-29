@@ -1,7 +1,7 @@
 //! Real receipts and certificates of the Copernicus Traceability Service, from 2023 to 2026.
 
 use canopee_core::receipt::{file_hash, find, product, File};
-use canopee_core::x509::{Certificate, AUTHORITY, DOMAIN};
+use canopee_core::x509::{Certificate, AUTHORITIES, DOMAIN};
 use canopee_core::{rsa, Error};
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
@@ -18,8 +18,11 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
+/// Certificates of the keys that signed receipts, from the oldest to the latest.
 fn certificates() -> Vec<Vec<u8>> {
-    data("certificates").iter().map(|path| fs::read(path).unwrap()).collect()
+    let paths = data("certificates");
+    let of_copernicus = paths.iter().filter(|path| path.to_str().unwrap().contains("/copernicus-"));
+    of_copernicus.map(|path| fs::read(path).unwrap()).collect()
 }
 
 struct Key {
@@ -41,14 +44,15 @@ fn keys() -> Vec<Key> {
 
 #[test]
 fn the_authority_issued_every_certificate() {
-    let authority = Certificate::parse(AUTHORITY).unwrap();
+    let authority = Certificate::parse(AUTHORITIES[0]).unwrap();
     assert_eq!(authority.valid_until, 20271102);
-    assert!(!authority.is_for(DOMAIN));
+    assert!(authority.is_authority && !authority.is_for(DOMAIN));
     let mut ends = vec![];
     for der in certificates() {
         let certificate = Certificate::parse(&der).unwrap();
+        assert_eq!(certificate.authority().unwrap().signed, authority.signed);
         certificate.check_issuer(&authority, &sha256(certificate.signed)).unwrap();
-        assert!(certificate.is_for(DOMAIN));
+        assert!(certificate.is_for(DOMAIN) && !certificate.is_authority);
         assert!(!certificate.is_for(b"dataspace.copernicus.eu"));
         assert!(!certificate.is_for(b"race.dataspace.copernicus.eu"));
         ends.push((certificate.modulus.len(), certificate.valid_until));
@@ -59,7 +63,7 @@ fn the_authority_issued_every_certificate() {
 /// Changing any byte must break either the reading or the signature. A panic would also fail.
 #[test]
 fn a_modified_certificate_is_refused() {
-    let authority = Certificate::parse(AUTHORITY).unwrap();
+    let authority = Certificate::parse(AUTHORITIES[0]).unwrap();
     for der in certificates() {
         for position in 0..der.len() {
             for flip in [0x01, 0x80] {
@@ -87,9 +91,35 @@ fn a_modified_certificate_is_refused() {
 /// The root of the authority is a different one: a certificate cannot vouch for itself.
 #[test]
 fn another_issuer_is_refused() {
-    let authority = Certificate::parse(AUTHORITY).unwrap();
+    let authority = Certificate::parse(AUTHORITIES[0]).unwrap();
     let result = authority.check_issuer(&authority, &sha256(authority.signed));
     assert_eq!(result, Err(Error::UnknownAuthority));
+    assert_eq!(authority.authority().err(), Some(Error::UnknownAuthority));
+}
+
+/// The certificate that the website of the Traceability Service shows since November 2026.
+#[test]
+fn an_authority_can_vouch_for_another() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/certificates");
+    let read = |name: &str| fs::read(format!("{folder}/{name}.der")).unwrap();
+    let (website, intermediate) = (read("lets-encrypt-2026-11-27"), read("lets-encrypt-yr1"));
+    let website = Certificate::parse(&website).unwrap();
+    let intermediate = Certificate::parse(&intermediate).unwrap();
+    let root = intermediate.authority().unwrap();
+    assert_eq!((root.modulus.len(), root.valid_until), (512, 20450902));
+    intermediate.check_issuer(&root, &sha256(intermediate.signed)).unwrap();
+    website.check_issuer(&intermediate, &sha256(website.signed)).unwrap();
+    assert!(website.is_for(DOMAIN) && website.valid_until == 20270225);
+    assert!(intermediate.is_authority && !website.is_authority);
+
+    // An ordinary certificate must never vouch for another one, whatever names it carries.
+    let mut impostor = website;
+    impostor.subject = intermediate.subject;
+    impostor.modulus = intermediate.modulus;
+    let result = website.check_issuer(&impostor, &sha256(website.signed));
+    assert_eq!(result, Err(Error::UnknownAuthority));
+    // Skipping the intermediate does not work either.
+    assert_eq!(website.authority().err(), Some(Error::UnknownAuthority));
 }
 
 #[test]

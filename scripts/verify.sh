@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks the evidence of the demo with standard tools only: no code of this project is used.
 #
-#   1. The certificates of Copernicus come from the public web authority pinned in the contract.
-#   2. Copernicus signed the nine receipts, letter for letter.
+#   1. The certificates of Copernicus come from the public web authorities pinned in the contract.
+#   2. Copernicus signed the receipts of the demo, letter for letter.
 #   3. The receipt of 22 August 2026 contains the BLAKE3 hashes of the three original files.
 #
 # Needs openssl, and b3sum (https://github.com/BLAKE3-team/BLAKE3) or uv for the last part.
@@ -20,27 +20,37 @@ refuse() { # refuse "what" command...
   if "$@" > /dev/null 2>&1; then echo "  FAILED  $what"; failed=1; else echo "  ok      $what"; fi
 }
 
+echo "Authorities pinned in the contract"
+for name in geotrust isrg-root-yr; do
+  openssl x509 -inform DER -in "crates/core/src/$name.der" -out "$work/$name.pem"
+  openssl x509 -in "$work/$name.pem" -noout -subject | sed 's/^/  /'
+  if openssl verify "$work/$name.pem" > /dev/null 2>&1; then
+    echo "  ok      this computer trusts it"
+  else
+    echo "  --      this computer does not know it: compare it with the one its owner publishes"
+    openssl x509 -in "$work/$name.pem" -noout -fingerprint -sha256 | sed 's/^/          /'
+  fi
+done
+
 echo "Certificates"
-openssl x509 -inform DER -in crates/core/src/authority.der -out "$work/authority.pem"
-openssl x509 -in "$work/authority.pem" -noout -subject | sed 's/^/  /'
-if openssl verify "$work/authority.pem" > /dev/null 2>&1; then
-  echo "  ok      this computer trusts the authority"
-else
-  echo "  --      no list of web authorities on this computer: compare the authority by hand"
-fi
+openssl x509 -inform DER -in data/certificates/lets-encrypt-yr1.der -out "$work/between.pem"
 # The openssl of macOS has no -partial_chain: it goes up to the root authority of the computer.
 if openssl verify -help 2>&1 | grep -q partial_chain; then
-  chain=(-partial_chain -trusted "$work/authority.pem")
+  geotrust=(-partial_chain -trusted "$work/geotrust.pem")
 else
-  chain=(-untrusted "$work/authority.pem")
+  geotrust=(-untrusted "$work/geotrust.pem")
 fi
-for der in data/certificates/*.der; do
+for der in data/certificates/*-20*.der; do
   name=$(basename "$der" .der)
   openssl x509 -inform DER -in "$der" -out "$work/$name.pem"
   # Some certificates have expired since they signed. Check each one on the day after it started.
-  start=${name#copernicus-}
+  start=$(echo "$name" | grep -oE '[0-9-]{10}$')
   day=$(date -u -d "$start + 1 day" +%s 2>/dev/null || date -u -j -v+1d -f %Y-%m-%d "$start" +%s)
-  check "$name was issued by the authority" \
+  case $name in
+    lets-encrypt-*) chain=(-CAfile "$work/isrg-root-yr.pem" -untrusted "$work/between.pem") ;;
+    *) chain=("${geotrust[@]}") ;;
+  esac
+  check "$name was issued by an authority of the contract" \
     openssl verify -attime "$day" "${chain[@]}" "$work/$name.pem"
   check "$name belongs to trace.dataspace.copernicus.eu" sh -c \
     "openssl x509 -in '$work/$name.pem' -noout -text | grep -q 'DNS:trace.dataspace.copernicus.eu'"

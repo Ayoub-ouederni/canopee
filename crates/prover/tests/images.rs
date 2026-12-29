@@ -98,3 +98,17 @@ fn proves_random_parcels() {
         20 * images.len()
     );
 }
+
+/// Next to an area without data, compression leaves values slightly below zero. OpenJPEG gives zero
+/// there. This is tile 58 of band 12 of `S2A_MSIL2A_20260819T104651_N0512_R051_T31TDJ`.
+#[test]
+fn values_out_of_range_are_clamped() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/originals/no-data-edge.pack");
+    let pack = Pack::from_bytes(&fs::read(path).unwrap()).unwrap();
+    let tile = Parcel { column: 1536, row: 960, width: 192, height: 192 };
+    let pixels = pack.pixels(tile.window(Kind::Infrared)).unwrap();
+    let bytes: Vec<u8> = pixels.iter().flat_map(|value| (*value as u16).to_le_bytes()).collect();
+    // Made by `tools/python/openjpeg_digests.py`.
+    let expected = "f13bab169d77ecd2d42bc125be946b3d328ae6e76a1f6981934e650a6827d0d8";
+    assert_eq!(blake3::hash(&bytes).to_hex().as_str(), expected);
+}

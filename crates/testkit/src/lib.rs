@@ -1,6 +1,6 @@
 //! Real evidence from `data/`, for the tests of the contracts.
 //!
-//! The tests use signed images and nothing else. The four parcels are in the demo of the web page.
+//! The tests use signed images and nothing else. The five parcels are in the demo of the web page.
 
 use canopee_core::receipt::{find, product, File, PRODUCT_LENGTH};
 use canopee_core::x509::Certificate;
@@ -16,12 +16,16 @@ pub const STANDING: (u32, u32) = (1647, 1224);
 pub const LOST: (u32, u32) = (1644, 1245);
 /// Forest until September 2025, cleared in 2026.
 pub const CUT: (u32, u32) = (1179, 1614);
-/// Farmland. One image out of nine looks like forest.
+/// Forest that seems to be gone on 16 July 2026, under a haze that Copernicus did not see.
+pub const HAZE: (u32, u32) = (1612, 1174);
+/// Farmland. One clear image out of ten looks like forest.
 pub const FIELD: (u32, u32) = (945, 1383);
 
 /// The images of the demo. The last one is cloudy.
-pub const DAYS: [u32; 9] =
-    [20190807, 20201010, 20210717, 20230722, 20240716, 20250904, 20260822, 20260904, 20261004];
+pub const DAYS: [u32; 11] = [
+    20190807, 20201010, 20210717, 20230722, 20240716, 20250904, 20260716, 20260731, 20260822,
+    20260904, 20261004,
+];
 
 /// An environment without limits: `tests/costs.rs` checks the limits on the compiled contracts.
 pub fn env() -> Env {

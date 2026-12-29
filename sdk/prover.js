@@ -53,6 +53,16 @@ export class Prover {
     return Array.from({ length: values.length / 4 }, (_, i) => pixel(4 * i));
   }
 
+  /** Fails with the reason if the contract refuses to read a parcel of this size at this place. */
+  check(parcel) {
+    this.#run(6, numbers(parcel));
+  }
+
+  /** The RSA modulus of a certificate (DER). */
+  modulus(certificate) {
+    return this.#run(7, certificate);
+  }
+
   /** The pieces of one file for one parcel, as the contract expects them. */
   part(pack, parcel) {
     const small = this.cut(pack, [parcel]);

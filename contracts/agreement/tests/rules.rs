@@ -142,6 +142,16 @@ impl World {
         self.submit(id, &self.picture(day, 100, forest)).map(|verdict| verdict.is_standing)
     }
 
+    /// Corrects a past loss with a picture, and returns how many pixels stay lost.
+    fn restore(&self, evidence: &Evidence) -> Result<u32, Refusal> {
+        let result = self.agreement.try_restore(&self.terms().parcel, evidence);
+        result.map(|lost| count(&lost.unwrap()))
+    }
+
+    fn lost(&self) -> u32 {
+        count(&self.agreement.lost(&self.terms().parcel))
+    }
+
     fn status(&self, id: &BytesN<32>) -> Status {
         self.agreement.agreement(id).unwrap().status
     }
@@ -154,6 +164,10 @@ impl World {
         [&self.payer, &self.village, &self.reporter, &self.agreement.address]
             .map(|owner| self.money.balance(owner))
     }
+}
+
+fn count(bits: &Bytes) -> u32 {
+    bits.iter().map(u8::count_ones).sum()
 }
 
 fn refusal<T>(error: AgreementError) -> Result<T, Refusal> {
@@ -214,6 +228,85 @@ fn a_standing_forest_is_paid_after_the_period_only() {
     assert_eq!(world.show(&id, 20271231, 69), Ok(false));
     world.at(365 + 39 + 40);
     assert_eq!(world.agreement.settle(&id), Status::Lost);
+}
+
+#[test]
+fn a_loss_of_the_last_days_can_be_answered_after_the_period() {
+    let world = world();
+    let id = world.create();
+    world.at(364);
+    // Without an alert, only pictures of the period count.
+    assert_eq!(world.show(&id, 20261231, 100), refusal(AgreementError::OutsidePeriod));
+    assert_eq!(world.show(&id, 20280103, 100), refusal(AgreementError::OutsidePeriod));
+    assert_eq!(world.show(&id, 20271229, 20), Ok(false));
+    world.at(368);
+    assert_eq!(world.show(&id, 20280129, 100), refusal(AgreementError::OutsidePeriod));
+    assert_eq!(world.show(&id, 20280102, 20), refusal(AgreementError::AlreadyReported));
+    assert_eq!(world.show(&id, 20280103, 100), Ok(true));
+    assert_eq!(world.status(&id), Status::Standing);
+    // The same picture also answers the losses seen just before it, and none can be new after it.
+    assert_eq!(world.show(&id, 20271231, 0), refusal(AgreementError::AlreadyAnswered));
+    assert_eq!(world.show(&id, 20280120, 0), refusal(AgreementError::OutsidePeriod));
+    world.at(365 + 45);
+    assert_eq!(world.agreement.settle(&id), Status::Paid);
+    assert_eq!(world.balances(), [999_000, 1_000, 0, 0]);
+}
+
+/// Someone locks money for a single day of haze on the forest of someone else, and lets it end.
+#[test]
+fn a_false_loss_leaves_no_mark_for_ever() {
+    let world = world();
+    let mut terms = world.terms();
+    (terms.first_day, terms.last_day) = (20261116, 20261116);
+    (terms.answer_time, terms.search_time) = (DAY, DAY);
+    let id = world.agreement.create(&terms, &0);
+    assert_eq!(world.show(&id, 20261116, 20), Ok(false));
+    assert_eq!(world.lost(), 0);
+    world.at(1);
+    assert_eq!(world.agreement.settle(&id), Status::Lost);
+    assert_eq!(world.lost(), 80);
+    let honest = world.terms();
+    let refused = world.agreement.try_create(&honest, &0);
+    assert_eq!(refused, Err(Ok(AgreementError::NotAForest)));
+
+    // Only a picture of the next 30 days can correct it, and only a key with a certificate counts.
+    let picture = |day, clear, forest| world.picture(day, clear, forest);
+    let late = AgreementError::NotAnAnswer;
+    assert_eq!(world.restore(&picture(20261116, 100, 100)), refusal(late));
+    assert_eq!(world.restore(&picture(20261217, 100, 100)), refusal(late));
+    let unproved = world.signed_by(2, false, 20261120, 100, 100);
+    assert_eq!(world.restore(&unproved), refusal(AgreementError::KeyNotAccepted));
+    // Pixel by pixel: under a cloud, or still bare, it stays lost.
+    assert_eq!(world.restore(&picture(20261118, 100, 20)), refusal(late));
+    assert_eq!(world.restore(&picture(20261120, 50, 100)), Ok(50));
+    assert_eq!(world.restore(&picture(20261122, 100, 95)), Ok(5));
+    assert_eq!(world.restore(&picture(20261122, 100, 95)), refusal(late));
+    assert_eq!(world.lost(), 5);
+    assert!(world.agreement.try_create(&honest, &0).is_ok());
+}
+
+#[test]
+fn each_loss_needs_its_own_answer() {
+    let world = world();
+    let lose = |day: u32, forest: u32, nonce: u64| {
+        let mut terms = world.terms();
+        (terms.first_day, terms.last_day) = (day, day);
+        (terms.answer_time, terms.search_time) = (DAY, DAY);
+        // References older than the first loss, for land that is not marked yet.
+        let id = world.agreement.create(&terms, &nonce);
+        assert_eq!(world.show(&id, day, forest), Ok(false));
+        id
+    };
+    // Three agreements see the same land without its forest, on two different days.
+    let ids = [lose(20261101, 20, 0), lose(20261101, 40, 1), lose(20261210, 60, 2)];
+    world.at(15);
+    for id in &ids {
+        assert_eq!(world.agreement.settle(id), Status::Lost);
+    }
+    assert_eq!(world.lost(), 80);
+    // The first picture answers November, the second one answers December.
+    assert_eq!(world.restore(&world.picture(20261110, 100, 100)), Ok(40));
+    assert_eq!(world.restore(&world.picture(20261220, 100, 100)), Ok(0));
 }
 
 #[test]
@@ -286,12 +379,14 @@ fn references() {
 fn terms_must_make_sense() {
     let world = world();
     let good = world.terms();
-    let changes: [&dyn Fn(&mut Terms); 16] = [
+    let changes: [&dyn Fn(&mut Terms); 18] = [
         &|t| t.amount = 0,
         &|t| t.amount = -1,
         &|t| t.amount = i128::MAX,
         &|t| t.bounty = -1,
         &|t| t.bounty = i128::MAX,
+        // As much as what the community still expects: it could gain by reporting its own loss.
+        &|t| t.bounty = 700,
         &|t| t.advance_bps = 5_001,
         &|t| t.first_day = 20270230,
         &|t| t.last_day = 20261231,
@@ -303,6 +398,7 @@ fn terms_must_make_sense() {
         &|t| t.beneficiary = t.payer.clone(),
         &|t| t.parcel.width = 0,
         &|t| t.parcel.height = 25,
+        &|t| t.parcel.column = 185,
     ];
     for (i, change) in changes.iter().enumerate() {
         let mut terms = good.clone();
@@ -343,6 +439,14 @@ fn a_key_without_certificate_needs_both_sides() {
     assert!(!sign(&[&world.reporter, &world.payer]));
     assert!(sign(&[&world.payer, &world.village]));
     assert_eq!(world.submit(&id, &evidence).map(|verdict| verdict.is_standing), Ok(true));
+
+    // The two sides can lose their money with this key, but not mark the land of everyone.
+    let evidence = world.signed_by(2, false, 20270901, 100, 0);
+    assert_eq!(world.submit(&id, &evidence).map(|verdict| verdict.is_standing), Ok(false));
+    world.at(300);
+    assert_eq!(world.agreement.settle(&id), Status::Lost);
+    world.env.mock_all_auths();
+    assert_eq!(world.lost(), 0);
 }
 
 #[test]
@@ -421,7 +525,9 @@ fn random_actions_neither_create_nor_lose_money() {
                     }
                 }
                 0..=4 => {
-                    let day = 20270001 + (1 + random(12)) * 100 + random(28);
+                    // One day out of thirteen is after the period, in January 2028.
+                    let month = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 101][random(13) as usize];
+                    let day = 20270001 + month * 100 + random(28);
                     let forest = [100, 100, 80, 65, 0][random(5) as usize];
                     let clear = [100, 100, 95, 50][random(4) as usize];
                     let _ = world.submit(&id, &world.picture(day, clear, forest));

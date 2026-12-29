@@ -6,7 +6,7 @@ use canopee_agreement::{
 use canopee_reader::ReaderContract;
 use canopee_reader_interface::{Origin, Parcel, ReaderClient, ReaderError};
 use canopee_test_dollar::{TestDollar, TestDollarClient};
-use canopee_testkit::{self as testkit, CUT, FIELD, LOST, STANDING};
+use canopee_testkit::{self as testkit, CUT, FIELD, HAZE, LOST, STANDING};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::token::TokenClient;
 use soroban_sdk::{Address, Bytes, BytesN, Env, InvokeError, Vec};
@@ -33,7 +33,7 @@ fn world() -> World {
     let reader = env.register(ReaderContract, (&admin, 30 * DAY));
     for year in [2023, 2024, 2025, 2026] {
         let der = Bytes::from_slice(&env, &testkit::certificate(year * 10_000));
-        ReaderClient::new(&env, &reader).add_certificate(&der);
+        ReaderClient::new(&env, &reader).add_certificate(&der, &None);
     }
     let agreement = env.register(AgreementContract, (&reader, 3 * DAY));
     let dollar = env.register(TestDollar, ());
@@ -153,6 +153,10 @@ fn refunds_a_lost_forest_and_remembers_it() {
     assert_eq!(world.agreement.try_create(&shifted, &0), Err(Ok(AgreementError::NotAForest)));
     let lost: u32 = world.agreement.lost(&terms.parcel).iter().map(u8::count_ones).sum();
     assert_eq!(lost, 80);
+    // The next picture shows bare land too: it corrects nothing.
+    let next = testkit::evidence(&world.env, 20260904, &terms.parcel);
+    let restored = world.agreement.try_restore(&terms.parcel, &next);
+    assert_eq!(restored, Err(Ok(AgreementError::NotAnAnswer)));
     // The forest next to it is not affected.
     let next = world.terms(STANDING, &EARLY, (20260101, 20260930));
     assert!(world.agreement.try_create(&next, &0).is_ok());
@@ -175,6 +179,43 @@ fn a_good_photo_does_not_hide_a_later_loss() {
     world.wait(9 * DAY);
     assert_eq!(world.agreement.settle(&id), Status::Lost);
     assert_eq!(world.balances(), [9_750, 200, 50, 0]);
+}
+
+/// On the last day of the agreement, a haze that the map of clouds misses hides the forest. The
+/// picture that shows it again was taken after the end.
+#[test]
+fn haze_on_the_last_day_can_be_answered() {
+    let world = world();
+    let id = world.agreement.create(&world.terms(HAZE, &EARLY, (20260601, 20260716)), &0);
+    let verdict = world.submit(&id, 20260716, &world.neighbour).unwrap();
+    assert!(!verdict.is_standing);
+    assert_eq!((verdict.expected, verdict.clear, verdict.forest), (81, 78, 32));
+
+    // More than 30 days later, the picture could show something else that grew there.
+    let late = world.submit(&id, 20260822, &world.village);
+    assert_eq!(late, Err(Ok(AgreementError::OutsidePeriod)));
+    assert!(world.submit(&id, 20260731, &world.village).unwrap().is_standing);
+    world.wait(10 * DAY);
+    assert_eq!(world.agreement.settle(&id), Status::Paid);
+    assert_eq!(world.balances(), [9_000, 1_000, 0, 0]);
+}
+
+#[test]
+fn an_unanswered_haze_can_still_be_corrected() {
+    let world = world();
+    let terms = world.terms(HAZE, &EARLY, (20260716, 20260716));
+    let id = world.agreement.create(&terms, &0);
+    world.submit(&id, 20260716, &world.neighbour).unwrap();
+    world.wait(10 * DAY);
+    assert_eq!(world.agreement.settle(&id), Status::Lost);
+    let honest = world.terms(HAZE, &EARLY, (20260101, 20260930));
+    let refused = world.agreement.try_create(&honest, &0);
+    assert_eq!(refused, Err(Ok(AgreementError::NotAForest)));
+
+    let answer = testkit::evidence(&world.env, 20260731, &terms.parcel);
+    let left = world.agreement.restore(&terms.parcel, &answer);
+    assert!(left.iter().all(|byte| byte == 0));
+    assert!(world.agreement.try_create(&honest, &0).is_ok());
 }
 
 #[test]

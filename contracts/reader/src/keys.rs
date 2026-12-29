@@ -1,12 +1,12 @@
 //! Which keys may sign receipts.
 //!
-//! Copernicus uses a new key each year. Its certificate proves it, so anyone can add it. If
-//! Copernicus moves to another certificate authority, the administrator can still announce a key,
-//! which is then marked as not certified and only works after a public delay.
+//! Copernicus uses a new key at least each year. Its certificate proves it, so anyone can add it. If
+//! Copernicus moves to an authority that this contract does not know, the administrator can still
+//! announce a key, which is then marked as not certified and only works after a public delay.
 
 use crate::{config, keep_entry_alive, Storage};
 use alloc::vec;
-use canopee_core::x509::{Certificate, AUTHORITY, DOMAIN};
+use canopee_core::x509::{Certificate, DOMAIN};
 use canopee_core::{date, rsa};
 use canopee_reader_interface::{Key, ReaderError};
 use soroban_sdk::{contractevent, Bytes, BytesN, Env};
@@ -40,16 +40,21 @@ pub fn active(env: &Env, id: &BytesN<32>) -> Result<Key, ReaderError> {
     Ok(key)
 }
 
-pub fn add_certificate(env: &Env, der: &Bytes) -> Result<BytesN<32>, ReaderError> {
-    let now = env.ledger().timestamp();
-    let authority = Certificate::parse(AUTHORITY)?;
-    if date::from_unix(now) > authority.valid_until {
-        return Err(ReaderError::AuthorityExpired);
-    }
+pub fn add_certificate(
+    env: &Env,
+    der: &Bytes,
+    intermediate: Option<&Bytes>,
+) -> Result<BytesN<32>, ReaderError> {
     let der = der.to_alloc_vec();
     let certificate = Certificate::parse(&der)?;
-    let digest = env.crypto().sha256(&Bytes::from_slice(env, certificate.signed)).to_array();
-    certificate.check_issuer(&authority, &digest)?;
+    if let Some(der) = intermediate {
+        let der = der.to_alloc_vec();
+        let intermediate = Certificate::parse(&der)?;
+        check_issuer(env, &intermediate, &intermediate.authority()?)?;
+        check_issuer(env, &certificate, &intermediate)?;
+    } else {
+        check_issuer(env, &certificate, &certificate.authority()?)?;
+    }
     if !certificate.is_for(DOMAIN) {
         return Err(ReaderError::WrongDomain);
     }
@@ -60,8 +65,21 @@ pub fn add_certificate(env: &Env, der: &Bytes) -> Result<BytesN<32>, ReaderError
     if get(env, &id).is_some_and(|key| key.certified) {
         return Err(ReaderError::KeyExists);
     }
+    let now = env.ledger().timestamp();
     store(env, &id, modulus, certificate.valid_until, true, now)?;
     Ok(id)
+}
+
+fn check_issuer(
+    env: &Env,
+    certificate: &Certificate,
+    issuer: &Certificate,
+) -> Result<(), ReaderError> {
+    if date::from_unix(env.ledger().timestamp()) > issuer.valid_until {
+        return Err(ReaderError::AuthorityExpired);
+    }
+    let digest = env.crypto().sha256(&Bytes::from_slice(env, certificate.signed)).to_array();
+    Ok(certificate.check_issuer(issuer, &digest)?)
 }
 
 pub fn propose(env: &Env, modulus: Bytes, valid_until: u32) -> Result<BytesN<32>, ReaderError> {

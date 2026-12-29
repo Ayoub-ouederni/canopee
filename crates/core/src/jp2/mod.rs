@@ -51,9 +51,11 @@ pub fn decode(
     if starts.next().is_some() {
         return Err(Error::WrongImageTile);
     }
-    let middle = 1 << (format.depth - 1);
+    // Values are stored around zero. Those that compression pushed slightly out of range, next to
+    // areas without data, go back to the nearest valid one.
+    let (middle, highest) = (1 << (format.depth - 1), (1 << format.depth) - 1);
     let mut values = image.values;
-    values.iter_mut().for_each(|value| *value += middle);
+    values.iter_mut().for_each(|value| *value = (*value + middle).clamp(0, highest));
     Ok(values)
 }
 

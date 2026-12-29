@@ -21,9 +21,11 @@ pub enum Error {
     WrongImageTile,
     /// The parcel is empty, too large, or outside the image.
     InvalidParcel,
+    /// The parcel crosses the edge of a tile of the infrared images.
+    ParcelOnEdge,
     /// The certificate cannot be read, or it was modified.
     InvalidCertificate,
-    /// The certificate was not issued by the pinned authority.
+    /// The certificate was not issued by the authority that it names, or nobody knows this one.
     UnknownAuthority,
     /// The certificate belongs to another web domain.
     WrongDomain,

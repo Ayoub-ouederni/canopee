@@ -32,7 +32,7 @@ fn every_step_fits_in_one_transaction() {
     let reader = env.register(testkit::artifact("canopee_reader").as_slice(), (&admin, 0u64));
     for year in [2023, 2024, 2025, 2026] {
         let der = Bytes::from_slice(&env, &testkit::certificate(year * 10_000));
-        ReaderClient::new(&env, &reader).add_certificate(&der);
+        ReaderClient::new(&env, &reader).add_certificate(&der, &None);
     }
     let code = testkit::artifact("canopee_agreement");
     let agreement = env.register(code.as_slice(), (&reader, 60u64));

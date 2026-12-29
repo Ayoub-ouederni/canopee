@@ -23,7 +23,14 @@ pub trait Reader {
 
     /// Accepts a new signing key of Copernicus, proved by its web certificate. Open to anyone.
     /// Returns the identifier of the key: the SHA-256 of its modulus.
-    fn add_certificate(env: Env, certificate: Bytes) -> Result<BytesN<32>, ReaderError>;
+    ///
+    /// The certificate comes from one of the two pinned authorities, or from the authority of an
+    /// `intermediate` certificate that one of them signed.
+    fn add_certificate(
+        env: Env,
+        certificate: Bytes,
+        intermediate: Option<Bytes>,
+    ) -> Result<BytesN<32>, ReaderError>;
 
     /// Announces a key without certificate. Only for the administrator, in case Copernicus changes
     /// its certificate authority. The key works after a public delay.
@@ -161,7 +168,7 @@ pub struct Key {
     pub r_squared: Bytes,
     /// Images taken after this day (`yyyymmdd`) are refused, so an old stolen key is of no use.
     pub valid_until: u32,
-    /// Proved by a certificate of the pinned authority, or else added by the administrator.
+    /// Proved by a certificate of a pinned authority, or else added by the administrator.
     pub certified: bool,
     /// Unix time from which the key can be used.
     pub active_from: u64,
@@ -203,12 +210,14 @@ pub enum ReaderError {
     ParcelElsewhere = 10,
     /// This image was never recorded: its receipt is needed.
     ReceiptNeeded = 11,
+    /// The parcel crosses the edge of a tile of the infrared images. Move it by a few pixels.
+    ParcelOnEdge = 12,
 
     /// The certificate cannot be read, or it was modified.
     InvalidCertificate = 20,
-    /// The certificate was not issued by the pinned authority.
+    /// The certificate was not issued by a pinned authority, nor by one that it vouches for.
     UnknownAuthority = 21,
-    /// The pinned authority is too old to accept new certificates.
+    /// The authority is too old to accept new certificates.
     AuthorityExpired = 22,
     /// The certificate belongs to another web domain.
     WrongDomain = 23,
@@ -240,6 +249,7 @@ impl From<canopee_core::Error> for ReaderError {
             Error::UnsupportedImage => Self::UnsupportedImage,
             Error::WrongImageTile => Self::WrongImageTile,
             Error::InvalidParcel => Self::InvalidParcel,
+            Error::ParcelOnEdge => Self::ParcelOnEdge,
             Error::InvalidCertificate => Self::InvalidCertificate,
             Error::UnknownAuthority => Self::UnknownAuthority,
             Error::WrongDomain => Self::WrongDomain,

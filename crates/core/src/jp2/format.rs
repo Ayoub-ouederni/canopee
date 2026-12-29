@@ -58,7 +58,7 @@ pub struct Format {
 
 /// Copernicus made its tiles and code blocks larger in processing version 05.13, on 21 September
 /// 2026. References are older than that and new images are not, so both must be read.
-static INFRARED: [Format; 2] = [infrared(192, 2), infrared(256, 4)];
+pub(crate) static INFRARED: [Format; 2] = [infrared(192, 2), infrared(256, 4)];
 static CLASSES: [Format; 2] = [classes(640, 3), classes(512, 5)];
 
 const fn infrared(tile: u32, block: u32) -> Format {

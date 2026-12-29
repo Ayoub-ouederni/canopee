@@ -78,9 +78,13 @@ impl Reader for ReaderContract {
         })
     }
 
-    fn add_certificate(env: Env, certificate: Bytes) -> Result<BytesN<32>, ReaderError> {
+    fn add_certificate(
+        env: Env,
+        certificate: Bytes,
+        intermediate: Option<Bytes>,
+    ) -> Result<BytesN<32>, ReaderError> {
         keep_alive(&env);
-        keys::add_certificate(&env, &certificate)
+        keys::add_certificate(&env, &certificate, intermediate.as_ref())
     }
 
     fn propose_key(env: Env, modulus: Bytes, valid_until: u32) -> Result<BytesN<32>, ReaderError> {

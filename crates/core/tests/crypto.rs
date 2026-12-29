@@ -113,4 +113,6 @@ fn any_change_is_refused() {
     refuse(&|p| p.siblings.extend([0; 32]), Error::MalformedProof);
     refuse(&|p| p.siblings.truncate(32), Error::MalformedProof);
     refuse(&|p| p.spans.clear(), Error::MissingPiece);
+    // A claim so large that its size in bytes does not fit in 32 bits.
+    refuse(&|p| p.spans[2].end = u32::MAX, Error::MalformedProof);
 }

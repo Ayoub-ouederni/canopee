@@ -5,8 +5,8 @@
 //!
 //! - a clear picture with the forest: the community is paid, unless someone objects in time;
 //! - a clear picture without it: the money is frozen, and anyone can answer with a clear picture
-//!   taken in the next 30 days. Haze can hide a forest for a day, but no forest grows back in a
-//!   month. Without an answer in time, the money goes back;
+//!   taken in the next 30 days, even after the period. Haze can hide a forest for a day, but no
+//!   forest grows back in a month. Without an answer in time, the money goes back;
 //! - no clear picture at all: the money goes back too.
 //!
 //! There is no administrator, and the code cannot be replaced.
@@ -47,7 +47,7 @@ enum Storage {
     Agreement(BytesN<32>),
     /// What a picture shows of a parcel, by hash of their names.
     Sight(BytesN<32>),
-    /// Lost pixels in a square of 16 x 16: tile, column and row of the square.
+    /// Losses in a square of 16 x 16 pixels: tile, column and row of the square.
     Lost(Symbol, u32, u32),
     /// Money waiting for someone: token and owner.
     Credit(Address, Address),
@@ -84,6 +84,15 @@ pub struct Settled {
     pub to_community: i128,
     pub to_payer: i128,
     pub to_reporter: i128,
+}
+
+/// A picture showed that a past loss was a false alarm.
+#[contractevent]
+pub struct Restored {
+    #[topic]
+    pub tile: Symbol,
+    pub parcel: Parcel,
+    pub acquired_on: u32,
 }
 
 #[contractevent]
@@ -174,8 +183,9 @@ impl AgreementContract {
         Ok(id)
     }
 
-    /// Brings a picture of the period. Open to anyone: the picture speaks, not its sender. The
-    /// `reporter` gets the bounty if the picture ends up proving a loss.
+    /// Brings a picture of the period, or a later one that answers an alert. Open to anyone: the
+    /// picture speaks, not its sender. The `reporter` gets the bounty if the picture ends up
+    /// proving a loss.
     pub fn submit(
         env: Env,
         id: BytesN<32>,
@@ -198,7 +208,10 @@ impl AgreementContract {
             return Err(AgreementError::KeyNotAccepted);
         }
         let day = seen.acquired_on;
-        if day < terms.first_day || day > terms.last_day {
+        let loss = open_loss(&agreement);
+        // A loss of the last days can only be answered by a picture taken after the period.
+        let is_answer = loss.is_some_and(|loss| answers(day, loss));
+        if !is_answer && !(terms.first_day..=terms.last_day).contains(&day) {
             return Err(AgreementError::OutsidePeriod);
         }
         if agreement.verdicts.iter().any(|verdict| verdict.acquired_on == day) {
@@ -210,17 +223,15 @@ impl AgreementContract {
 
         let answer_until = now + terms.answer_time;
         if count.is_standing {
-            if let Some(loss) = open_loss(&agreement) {
-                if !answers(day, loss) {
-                    return Err(AgreementError::NotAnAnswer);
-                }
+            if loss.is_some() && !is_answer {
+                return Err(AgreementError::NotAnAnswer);
             }
             if agreement.status != Status::Standing {
                 agreement.status = Status::Standing;
                 agreement.deadline = answer_until;
             }
         } else {
-            if agreement.status == Status::Alert {
+            if loss.is_some() {
                 return Err(AgreementError::AlreadyReported);
             }
             let mut others = agreement.verdicts.iter();
@@ -230,7 +241,7 @@ impl AgreementContract {
             agreement.status = Status::Alert;
             agreement.deadline =
                 answer_until.max(end_of(day) + days(ANSWER_DAYS + PUBLICATION_DAYS));
-            agreement.lost = count.lost.write(&env);
+            agreement.lost = if seen.certified { count.lost.write(&env) } else { Bytes::new(&env) };
         }
 
         let verdict = Verdict {
@@ -270,15 +281,37 @@ impl AgreementContract {
         agreement.status = status;
         save(&env, &id, &agreement);
         if status == Status::Lost {
-            land::record_lost(&env, &terms.parcel, &Pixels::read(&agreement.lost));
             // The last picture is the one that opened the alert.
-            let reporter = agreement.verdicts.last_unchecked().reporter;
-            money::pay(&env, &terms.token, &reporter, to_reporter);
+            let loss = agreement.verdicts.last_unchecked();
+            let lost = Pixels::read(&agreement.lost);
+            land::record_lost(&env, &terms.parcel, loss.acquired_on, &lost);
+            money::pay(&env, &terms.token, &loss.reporter, to_reporter);
         }
         money::pay(&env, &terms.token, &terms.beneficiary, to_community);
         money::pay(&env, &terms.token, &terms.payer, to_payer);
         Settled { id, status, to_community, to_payer, to_reporter }.publish(&env);
         Ok(status)
+    }
+
+    /// Corrects a loss that nobody answered in time: the pixels that a picture of the next 30 days
+    /// shows as forest can be references again. Open to anyone, and no money moves. Returns the
+    /// pixels of the parcel that stay lost.
+    ///
+    /// Without this, anyone could lock money for a day of haze, let it end, and leave a mark for
+    /// ever on the forest of someone else.
+    pub fn restore(env: Env, parcel: Parcel, evidence: Evidence) -> Result<Bytes, AgreementError> {
+        keep_alive(&env);
+        let seen = observe(&env, &evidence, &parcel)?;
+        if !seen.certified {
+            return Err(AgreementError::KeyNotAccepted);
+        }
+        let standing = Pixels::read(&seen.clear).and(&Pixels::read(&seen.forest));
+        if !land::restore(&env, &parcel, seen.acquired_on, &standing) {
+            return Err(AgreementError::NotAnAnswer);
+        }
+        let tile = parcel.tile.clone();
+        Restored { tile, parcel: parcel.clone(), acquired_on: seen.acquired_on }.publish(&env);
+        Ok(Self::lost(env, parcel))
     }
 
     /// Lets an agreement use pictures signed with a key that no certificate proves. Both sides must
@@ -323,7 +356,7 @@ impl AgreementContract {
         money::credit(&env, &token, &owner)
     }
 
-    /// Pixels of a parcel that can never be a reference again: one bit per pixel.
+    /// Pixels of a parcel that were lost and cannot be references any more: one bit per pixel.
     pub fn lost(env: Env, parcel: Parcel) -> Bytes {
         land::lost(&env, &parcel).write(&env)
     }
@@ -344,6 +377,7 @@ fn check(terms: &Terms, config: &Config) -> Result<(), AgreementError> {
         && terms.amount.checked_add(terms.bounty).is_some()
         && terms.amount.checked_mul(MAX_ADVANCE_BPS as i128).is_some()
         && terms.advance_bps <= MAX_ADVANCE_BPS
+        && terms.bounty < terms.amount - advance(terms)
         && (config.shortest_answer_time..=MAX_TIME).contains(&terms.answer_time)
         && (config.shortest_answer_time..=MAX_TIME).contains(&terms.search_time)
         && terms.payer != terms.beneficiary;

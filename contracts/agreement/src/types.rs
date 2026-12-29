@@ -21,7 +21,9 @@ pub struct Terms {
     pub amount: i128,
     /// Part of the amount paid at once and never taken back, in hundredths of a percent.
     pub advance_bps: u32,
-    /// Extra money for whoever proves a loss. Goes back to the payer if the forest stands.
+    /// Extra money for whoever proves a loss. Goes back to the payer if the forest stands. It is
+    /// smaller than what the community still expects: reporting its own loss never pays more than
+    /// keeping the forest.
     pub bounty: i128,
     /// Seconds that everyone has to answer a picture before it takes effect. An alert lasts longer
     /// if some of the pictures that could answer it are not published yet.
@@ -76,6 +78,14 @@ pub struct Verdict {
     pub reporter: Address,
 }
 
+/// Pixels that were lost in a square of 16 x 16, and the day of the picture that proved it.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Loss {
+    pub day: u32,
+    pub pixels: BytesN<32>,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Agreement {
@@ -88,7 +98,8 @@ pub struct Agreement {
     pub forest: Bytes,
     /// Every picture that was accepted, in the order in which they came.
     pub verdicts: Vec<Verdict>,
-    /// Pixels lost on the picture that opened the last alert.
+    /// Pixels lost on the picture that opened the last alert. Empty if its key has no certificate:
+    /// two people can accept such a key for their own money, not for the land of everyone.
     pub lost: Bytes,
     /// Keys without certificate that both sides accepted.
     pub accepted_keys: Vec<BytesN<32>>,
@@ -130,7 +141,7 @@ pub enum AgreementError {
 
     /// The key has no certificate, and the two sides did not accept it together.
     KeyNotAccepted = 120,
-    /// The picture was not taken during the period.
+    /// The picture was not taken during the period, and there is no alert that it could answer.
     OutsidePeriod = 121,
     /// This day was already used.
     AlreadyUsed = 122,
@@ -140,7 +151,7 @@ pub enum AgreementError {
     TooLate = 124,
     /// The agreement is already settled.
     AlreadySettled = 125,
-    /// To answer an alert, a picture must be taken in the 30 days that follow the loss.
+    /// To answer a loss, a picture must show the forest in the 30 days that follow it.
     NotAnAnswer = 126,
     /// A later picture already showed that the forest was still there.
     AlreadyAnswered = 127,
