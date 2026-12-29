@@ -1,5 +1,5 @@
 import type { Step } from "../lib/game";
-import { explorer, short } from "../lib/words";
+import { explorer, NO_ANSWER, short } from "../lib/words";
 
 /** What happened, with the public transaction of each step. */
 export function Journal({ steps }: { steps: Step[] }) {
@@ -10,10 +10,10 @@ export function Journal({ steps }: { steps: Step[] }) {
         <li key={what} className={state}>
           <span>{what}</span>
           {transaction && <TransactionLink hash={transaction} />}
-          {state === "running" && <i>sending…</i>}
+          {state === "running" && <i>in progress…</i>}
           {refusal && (
             <p>
-              <code>{refusal.name}</code> {refusal.text}
+              {refusal.name !== NO_ANSWER && <code>{refusal.name}</code>} {refusal.text}
             </p>
           )}
         </li>

@@ -1,4 +1,4 @@
-/** Everything that the page reads: demo data, original images, and contracts of the test network. */
+/** Everything that the page reads: demo data, signed pictures, and contracts of the test network. */
 import { buildEvidence, fromHex, readBits } from "../../../sdk/evidence.js";
 import { Contract, findServer } from "../../../sdk/network.js";
 import { FILES, Prover } from "../../../sdk/prover.js";
@@ -58,12 +58,22 @@ export interface Pixel {
   short: number;
 }
 
+/** A picture that is ready for the contract: its receipt, and the pieces that show an area. */
+export interface OpenPicture {
+  product: string;
+  /** Identifier of the key that signed the receipt, in hexadecimal. */
+  key: string;
+  message: Uint8Array;
+  signature: Uint8Array;
+  packs: Record<string, Uint8Array>;
+}
+
 export interface Reading {
   pixels: Pixel[];
-  /** The official land map: one class per 20 m pixel, nine for each pixel of the parcel. */
-  classes?: number[];
-  /** Set once the contract answered. */
-  contract?: { milliseconds: number; instructions: number };
+  /** The map that comes with the picture: one class per 20 m pixel, nine for each other pixel. */
+  classes: number[];
+  /** Time that the contract took to answer. Without it, this browser read the picture alone. */
+  milliseconds?: number;
 }
 
 export interface Contracts {
@@ -80,40 +90,28 @@ export class World {
     readonly areas: Area[],
     readonly places: Place[],
     readonly images: Image[],
-    readonly coordinates: Record<string, { latitude: number; longitude: number }>,
     readonly deployment: Deployment,
-    private readonly prover: Prover,
+    readonly prover: Prover,
     private readonly wasm: Record<keyof Contracts, Uint8Array>,
   ) {}
 
-  private packs = new Map<string, ReturnType<World["loadImage"]>>();
+  private pictures = new Map<string, Promise<OpenPicture>>();
   private server?: Promise<string>;
 
   static async load(): Promise<World> {
-    const [demo, images, coordinates, deployment, prover, reader, agreement, dollar] =
-      await Promise.all([
-        json("data/demo.json"),
-        json("data/images/index.json"),
-        json("data/backgrounds/places.json"),
-        json("deployments/testnet.json"),
-        fetch(proverUrl)
-          .then((answer) => answer.arrayBuffer())
-          .then(Prover.load),
-        bytes("artifacts/canopee_reader.wasm"),
-        bytes("artifacts/canopee_agreement.wasm"),
-        bytes("artifacts/canopee_test_dollar.wasm"),
-      ]);
+    const [demo, images, deployment, prover, reader, agreement, dollar] = await Promise.all([
+      json("data/demo.json"),
+      json("data/images/index.json"),
+      json("deployments/testnet.json"),
+      fetch(proverUrl)
+        .then((answer) => answer.arrayBuffer())
+        .then(Prover.load),
+      bytes("artifacts/canopee_reader.wasm"),
+      bytes("artifacts/canopee_agreement.wasm"),
+      bytes("artifacts/canopee_test_dollar.wasm"),
+    ]);
     const wasm = { reader, agreement, dollar };
-    return new World(
-      demo.tile,
-      demo.areas,
-      demo.parcels,
-      images,
-      coordinates,
-      deployment,
-      prover,
-      wasm,
-    );
+    return new World(demo.tile, demo.areas, demo.parcels, images, deployment, prover, wasm);
   }
 
   area(name: string): Area {
@@ -133,28 +131,37 @@ export class World {
   }
 
   /** Names of pictures, as the contract expects them. */
-  pictures(days: string[]) {
+  names(days: string[]) {
     return days.map((day) => {
       const { product, key } = this.images.find((image) => image.day === day)!;
       return { product, key: fromHex(key) };
     });
   }
 
+  /** The picture of the demo for a day. */
+  open(day: string): Promise<OpenPicture> {
+    if (!this.pictures.has(day)) this.pictures.set(day, this.load(day));
+    return this.pictures.get(day)!;
+  }
+
   /** The receipt and the pieces that the contract needs to look at a parcel. */
   async evidence(day: string, parcel: Parcel, recorded = false) {
-    return buildEvidence(this.prover, await this.image(day), parcel, recorded);
+    return buildEvidence(this.prover, await this.open(day), parcel, recorded);
   }
 
-  /** Reads the pixels in this browser, with the same code as the contract. */
-  async look(day: string, parcel: Parcel): Promise<Reading> {
-    return { pixels: this.prover.look((await this.image(day)).packs, parcel) as Pixel[] };
+  /** Reads a picture in this browser, with the same code as the contract. */
+  look({ packs }: OpenPicture, area: Rectangle): Reading {
+    return {
+      pixels: this.prover.look(packs, area) as Pixel[],
+      classes: [...this.prover.classes(packs["classes"]!, area)],
+    };
   }
 
-  /** Asks the contract to read the pixels. Nothing is sent: the network only simulates the call. */
-  async ask(day: string, parcel: Parcel): Promise<Required<Reading>> {
+  /** Asks the contract to read a picture. Nothing is sent: the network only simulates the call. */
+  async ask(picture: OpenPicture, parcel: Parcel): Promise<Reading> {
     const start = performance.now();
     const { reader } = await this.contracts();
-    const evidence = await this.evidence(day, parcel);
+    const evidence = buildEvidence(this.prover, picture, parcel);
     const [seen, raw] = await Promise.all([
       reader.simulate("observe", { evidence, parcel }),
       reader.simulate("pixels", { evidence, parcel }),
@@ -176,10 +183,7 @@ export class World {
         short: number(short, i),
       })),
       classes: [...classes],
-      contract: {
-        milliseconds,
-        instructions: Number(seen.call.simulationData.transactionData.resources.instructions),
-      },
+      milliseconds,
     };
   }
 
@@ -202,13 +206,8 @@ export class World {
     return reader.options;
   }
 
-  private image(day: string) {
-    if (!this.packs.has(day)) this.packs.set(day, this.loadImage(day));
-    return this.packs.get(day)!;
-  }
-
-  private async loadImage(day: string) {
-    const { key } = this.images.find((image) => image.day === day)!;
+  private async load(day: string): Promise<OpenPicture> {
+    const { key, product } = this.images.find((image) => image.day === day)!;
     const read = (name: string) => bytes(`data/images/${day}/${name}`);
     const [message, signature, ...packs] = await Promise.all([
       read("receipt.txt"),
@@ -216,20 +215,23 @@ export class World {
       ...FILES.map((name) => read(`${name}.pack`)),
     ]);
     const named = Object.fromEntries(FILES.map((name, i) => [name, packs[i]!]));
-    return { key, message, signature, packs: named };
+    return { product, key, message: message!, signature: signature!, packs: named };
   }
 }
 
+/** Downloads a file of this site, or any address. */
 async function get(path: string): Promise<Response> {
-  const answer = await fetch(new URL(path, ROOT));
-  if (!answer.ok) throw new Error(`${path} is missing (${answer.status})`);
-  return answer;
+  const url = new URL(path, ROOT);
+  const answer = await fetch(url);
+  if (answer.ok) return answer;
+  const name = url.origin === ROOT.origin ? path : url.hostname;
+  throw new Error(`${name} answers with an error (${answer.status})`);
 }
 
-async function json(path: string) {
+export async function json(path: string) {
   return (await get(path)).json();
 }
 
-async function bytes(path: string): Promise<Uint8Array> {
+export async function bytes(path: string): Promise<Uint8Array> {
   return new Uint8Array(await (await get(path)).arrayBuffer());
 }

@@ -1,7 +1,7 @@
 /** Attempts to cheat, and what the contract answers. */
 import { Keypair } from "@stellar/stellar-sdk";
 import { fromHex } from "../../../sdk/evidence.js";
-import { askFriendbot } from "./game";
+import { askFriendbot } from "../../../sdk/network.js";
 import type { World } from "./world";
 
 type Evidence = Awaited<ReturnType<World["evidence"]>>;
@@ -43,13 +43,13 @@ export const CHEATS: Cheat[] = [
   {
     id: "clouds",
     title: "Show a cloudy picture",
-    how: "Clouds cover the parcel, so half of the forest seems to be missing.",
+    how: "Clouds cover the parcel, and the cheater hopes that the contract will guess.",
     recorded: "show clouds",
   },
   {
     id: "field",
     title: "Call a field a forest",
-    how: "One picture out of nine shows this crop as 100 % forest. The cheater asks to be paid for it.",
+    how: "On one day, this crop looks exactly like a forest. The cheater asks to be paid for it.",
     recorded: "call a field a forest",
   },
 ];
@@ -93,7 +93,7 @@ async function prepare(world: World, id: string, sender?: string): Promise<Attem
   const [forest, field] = [world.place("standing"), world.place("field")];
   if (id === "field") {
     const parcel = world.parcel(field);
-    const references = world.pictures(field.references);
+    const references = world.names(field.references);
     const pictures = await Promise.all(
       field.references.map((day) => world.evidence(day, parcel, true)),
     );

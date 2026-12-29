@@ -92,6 +92,10 @@ export function Cheats({ world }: { world: World }) {
             );
           })}
         </ul>
+        <p className="source">
+          On stellar.expert, these transactions are marked as failed. That is the point: the network
+          keeps the proof that the contract said no.
+        </p>
       </div>
     </section>
   );

@@ -1,10 +1,12 @@
-import type { Status } from "../lib/game";
+import type { Person, Status } from "../lib/game";
 
 interface Props {
   status?: Status;
   amount?: number;
   advance?: number;
   bounty?: number;
+  /** Who proved the loss. */
+  informer?: Person;
 }
 
 const NAMES = {
@@ -15,17 +17,19 @@ const NAMES = {
 };
 
 /** Where every dollar of an agreement is. Without a status, the agreement does not exist yet. */
-export function Money({ status, amount = 1_000, advance = 200, bounty = 50 }: Props) {
+export function Money(props: Props) {
+  const { status, amount = 1_000, advance = 200, bounty = 50, informer = "neighbour" } = props;
   const total = amount + bounty;
   const rest = amount - advance;
   const shares = (): Partial<Record<keyof typeof NAMES, number>> => {
+    const lost = { fund: rest, village: advance, neighbour: 0 };
     switch (status) {
       case undefined:
         return { fund: total };
       case "Paid":
         return { fund: bounty, village: amount };
       case "Lost":
-        return { fund: rest, village: advance, neighbour: bounty };
+        return { ...lost, [informer]: lost[informer] + bounty };
       case "Refunded":
         return { fund: rest + bounty, village: advance };
       default:

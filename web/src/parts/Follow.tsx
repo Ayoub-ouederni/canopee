@@ -10,6 +10,7 @@ const TITLES: Record<string, string> = {
   standing: "Forest that stands",
   lost: "Forest that is gone",
   cut: "Good photo, then the next one",
+  haze: "Haze, then a clear day",
 };
 
 const STATES = {
@@ -116,10 +117,11 @@ export function Follow({ world, own }: Props) {
                     />
                   }
                 >
+                  The contract sees{" "}
                   <b className={verdict.is_standing ? "is-forest" : "is-lost"}>
                     {percent(verdict.forest, verdict.expected)} %
                   </b>{" "}
-                  of the forest is still there: {verdict.forest} of {verdict.expected} pixels.
+                  of the forest: {verdict.forest} of {verdict.expected} pixels.
                 </Entry>
               ))}
               {transactions.length > 1 + agreement.verdicts.length && (
@@ -130,7 +132,7 @@ export function Follow({ world, own }: Props) {
                 >
                   {agreement.status === "Paid"
                     ? "The village received the rest."
-                    : "The fund got the rest back, and the person who brought the picture earned the bounty."}
+                    : `The fund got the rest back. The ${agreement.informer ?? "neighbour"} brought the picture that proved the loss, and earned the bounty.`}
                 </Entry>
               )}
             </ol>
@@ -148,7 +150,7 @@ export function Follow({ world, own }: Props) {
 
 /** The last transfer, drawn with the colours of the money bar. */
 function Sent({ agreement }: { agreement: Agreement }) {
-  const { amount, advance, bounty, status } = agreement;
+  const { amount, advance, bounty, status, informer = "neighbour" } = agreement;
   const rest = amount - advance;
   const [first, second] =
     status === "Paid"
@@ -158,7 +160,7 @@ function Sent({ agreement }: { agreement: Agreement }) {
         ]
       : [
           { to: "fund", sum: rest },
-          { to: "neighbour", sum: bounty },
+          { to: informer, sum: bounty },
         ];
   return (
     <dl className="thumb sent">

@@ -1,29 +1,73 @@
 import { useEffect, useRef, useState } from "react";
 import type { Chosen } from "../App";
-import { Game, LOCKED, type Agreement, type Person, type Played, type Step } from "../lib/game";
+import {
+  Game,
+  LOCKED,
+  type Agreement,
+  type Person,
+  type Played,
+  type Status,
+  type Step,
+} from "../lib/game";
 import type { Parcel, World } from "../lib/world";
-import { date, explain } from "../lib/words";
+import { date, daysBetween, explain } from "../lib/words";
 import { Journal } from "./Journal";
 import { Money } from "./Money";
 import { Thumb } from "./Thumb";
 
-const STORIES = [
+interface Story {
+  id: string;
+  title: string;
+  text: string;
+  /** What to try next. */
+  tips: Partial<Record<Status, string>>;
+}
+
+const STORIES: Story[] = [
   {
     id: "standing",
     title: "The forest stands",
     text: "The village brings a picture. The contract sees the forest and pays.",
+    tips: {
+      Waiting: "Be the village and show the picture of 22 Aug.",
+      Standing:
+        "While you wait, be the neighbour: clouds hide the land on 4 Oct. Try that picture.",
+    },
   },
   {
     id: "lost",
     title: "The forest is gone",
     text: "Someone brings a picture. The contract freezes the money, then sends it back.",
+    tips: {
+      Waiting: "Be the neighbour and show the picture of 22 Aug.",
+      Alert: "While you wait, be the village and try to answer with the picture of 4 Sept.",
+    },
   },
   {
     id: "cut",
     title: "Only the good photo",
     text: "The village shows a picture taken before the trees were cut. A neighbour shows the next one.",
+    tips: {
+      Waiting: "Be the village and show the good photo, 4 Sept 2025.",
+      Standing: "Now be the neighbour and show the picture of 22 Aug 2026.",
+      Alert: "While you wait, be the village and try to answer with the picture of 4 Sept 2026.",
+    },
+  },
+  {
+    id: "haze",
+    title: "A hazy last day",
+    text: "Haze hides the forest and a neighbour objects. The village answers with the next picture.",
+    tips: {
+      Waiting: "Be the neighbour and show the picture of 16 July.",
+      Alert:
+        "Be the village and answer with the picture of 31 July. The period is over, but a picture of the next 30 days can still answer.",
+      Standing: "The answer counts: the money is not frozen any more.",
+    },
   },
 ];
+
+/** Days after a loss during which a picture can answer. */
+const ANSWER_DAYS = 30;
 
 interface Props {
   world: World;
@@ -124,7 +168,8 @@ export function Play({ world, chosen, onFollow }: Props) {
         <h2>Play an agreement</h2>
         <p className="lead">
           You are the fund, the village and the neighbour. Only the money is fake: the contract, the
-          pictures and the transactions are real, and each one has a public link.
+          pictures and the transactions are real, and each one has a public link. One test account
+          sends them all for you, since the contract does not care who brings a picture.
         </p>
       </div>
       <div className="body">
@@ -177,6 +222,7 @@ export function Play({ world, chosen, onFollow }: Props) {
                 agreement={agreement}
                 parcel={parcel}
                 busy={busy}
+                tip={STORIES.find(({ id }) => id === story)?.tips[agreement.status]}
                 onShow={show}
                 onSettle={settle}
               />
@@ -203,17 +249,21 @@ interface TurnProps {
   agreement: Agreement;
   parcel: Parcel;
   busy: boolean;
+  tip?: string;
   onShow(day: string, who: Person): void;
   onSettle(): void;
 }
 
-function Turn({ world, agreement, parcel, busy, onShow, onSettle }: TurnProps) {
+function Turn({ world, agreement, parcel, busy, tip, onShow, onSettle }: TurnProps) {
+  const [who, setWho] = useState<Person>("village");
   const left = useSecondsUntil(agreement.end);
   const { status, verdicts, period } = agreement;
-  const pictures = world.images.filter(({ day }) => {
-    return Number(day) >= period[0] && Number(day) <= period[1];
-  });
   const last = verdicts.at(-1);
+  const pictures = world.images.filter(({ day }) => {
+    const answers = status === "Alert" && last ? daysBetween(last.acquired_on, day) : 0;
+    const isInPeriod = Number(day) >= period[0] && Number(day) <= period[1];
+    return isInPeriod || (answers > 0 && answers <= ANSWER_DAYS);
+  });
   return (
     <>
       {status === "Waiting" && <p>The money is locked. Who brings which picture?</p>}
@@ -228,39 +278,46 @@ function Turn({ world, agreement, parcel, busy, onShow, onSettle }: TurnProps) {
         <p>
           <b className="is-lost">The contract sees a loss</b>: forest is left on {last.forest} of{" "}
           {last.expected} pixels. The money is frozen. The village can still answer with a clear
-          picture taken in the next 30 days.
+          picture of the next {ANSWER_DAYS} days.
         </p>
       )}
       {status !== "Waiting" && (
         <p className="clock" role="timer">
           {left > 0 ? `${left} s left to answer` : "The time to answer is over."}
+          {left > 0 && <small>In a real agreement, at least 30 days.</small>}
         </p>
       )}
-      {left > 0 && (
-        <ul className="pictures">
-          {pictures.map(({ day }) => (
-            <li key={day}>
-              <Thumb world={world} parcel={parcel} day={day} />
-              <div>
-                <b>{date(day)}</b>
-                {verdicts.some((verdict) => String(verdict.acquired_on) === day) ? (
-                  <span>already shown</span>
-                ) : (
-                  <>
-                    <button disabled={busy} onClick={() => onShow(day, "village")}>
-                      Village shows it
-                    </button>
-                    <button disabled={busy} onClick={() => onShow(day, "neighbour")}>
-                      Neighbour shows it
-                    </button>
-                  </>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {left <= 0 && (
+      {left > 0 ? (
+        <>
+          {tip && <p className="tip">{tip}</p>}
+          <div className="who" role="radiogroup" aria-label="Who shows a picture">
+            {(["village", "neighbour"] as const).map((person) => (
+              <button
+                key={person}
+                role="radio"
+                aria-checked={who === person}
+                onClick={() => setWho(person)}
+              >
+                The {person} shows…
+              </button>
+            ))}
+          </div>
+          <ul className="pictures">
+            {pictures.map(({ day }) => {
+              const isShown = verdicts.some((verdict) => String(verdict.acquired_on) === day);
+              return (
+                <li key={day}>
+                  <button disabled={busy || isShown} onClick={() => onShow(day, who)}>
+                    <Thumb world={world} parcel={parcel} day={day} />
+                    {date(day)}
+                    {isShown && <small>already shown</small>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : (
         <button className="main" disabled={busy} onClick={onSettle}>
           Move the money
         </button>
@@ -281,9 +338,10 @@ function Ending({ agreement }: { agreement: Agreement }) {
     case "Lost":
       return (
         <p>
-          <b className="is-lost">Lost.</b> The fund gets 800 dollars back and the person who brought
-          the picture earns 50. The village keeps its advance. The contract now remembers these
-          pixels: this land can never be sold as a forest again.
+          <b className="is-lost">Lost.</b> The fund gets 800 dollars back, and the{" "}
+          {agreement.informer} earns 50 for the picture that proved the loss. The village keeps its
+          advance. The contract now remembers these pixels: this land cannot be sold as a forest
+          again, unless a picture of the next 30 days shows that the forest was still there.
         </p>
       );
     default:

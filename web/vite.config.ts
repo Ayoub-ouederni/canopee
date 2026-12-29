@@ -1,7 +1,7 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// `npm start` serves `site/` together with `data/`, `artifacts/` and `deployments/`.
+// `npm start` serves `site/` together with these folders, and relays receipts from Copernicus.
 const files = { target: "http://localhost:4101", changeOrigin: false };
 
 export default defineConfig({
@@ -12,6 +12,8 @@ export default defineConfig({
   server: {
     port: 4102,
     fs: { allow: [".."] },
-    proxy: { "/data": files, "/artifacts": files, "/deployments": files },
+    proxy: Object.fromEntries(
+      ["data", "artifacts", "deployments", "receipt", "issuer"].map((name) => [`/${name}`, files]),
+    ),
   },
 });

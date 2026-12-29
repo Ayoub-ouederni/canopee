@@ -3,17 +3,17 @@ import type { Pixel } from "../lib/world";
 import { CLASSES } from "../lib/words";
 import { kind } from "./Sheet";
 
-/** The official land map, at its own size: nine 20 m pixels for each pixel of the parcel. */
-export function OfficialMap({ classes, width }: { classes?: number[]; width: number }) {
+/** The map that comes with the picture: nine 20 m pixels for each pixel of the parcel. */
+export function DeliveredMap({ classes, width }: { classes: number[]; width: number }) {
   const side = width * 3;
   const names = [...new Set(classes)].map((value) => CLASSES[value]);
   return (
     <svg
       viewBox={`0 0 ${side} ${side}`}
       role="img"
-      aria-label={`Official map: ${names.join(", ")}`}
+      aria-label={`Map delivered with the picture: ${names.join(", ")}`}
     >
-      {classes?.map((value, i) => (
+      {classes.map((value, i) => (
         <rect
           key={i}
           className={`class-${value}`}

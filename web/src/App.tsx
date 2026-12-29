@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Anywhere } from "./parts/Anywhere";
 import { Cheats } from "./parts/Cheats";
 import { Follow } from "./parts/Follow";
 import { Look } from "./parts/Look";
@@ -42,6 +43,7 @@ export function App() {
           <a href="#play">Play</a>
           <a href="#cheat">Cheat</a>
           <a href="#follow">Follow the money</a>
+          <a href="#anywhere">Your forest</a>
           <a href="#method">How it knows</a>
         </nav>
         <span className="network">Stellar test network</span>
@@ -59,6 +61,7 @@ export function App() {
           />
           <Cheats world={world} />
           <Follow world={world} own={played} />
+          <Anywhere world={world} />
           <Method world={world} />
         </main>
       ) : (

@@ -6,10 +6,9 @@
  */
 import { contract, Keypair } from "@stellar/stellar-sdk";
 import { fromHex, toHex } from "../../../sdk/evidence.js";
+import { askFriendbot, retry } from "../../../sdk/network.js";
 import type { Contracts, Parcel, World } from "./world";
 import { toDollars, toUnits } from "./words";
-
-const FRIENDBOT = "https://friendbot.stellar.org";
 
 /** Seconds that everyone has to answer a picture. A real agreement gives at least 30 days. */
 export const ANSWER_TIME = 45;
@@ -52,6 +51,8 @@ export interface Agreement {
   advance: number;
   bounty: number;
   verdicts: Verdict[];
+  /** Who brought the picture that proves the loss: the bounty is for them. */
+  informer?: Person;
 }
 
 /** An agreement that the visitor played, with its transactions: creation, pictures, settlement. */
@@ -69,6 +70,11 @@ export async function follow(world: World, id: string, copy?: string): Promise<A
   ]);
   const { terms, status, verdicts } = result;
   const amount = toDollars(terms.amount);
+  const last: Verdict | undefined = verdicts.at(-1);
+  const role = (address: string): Person => {
+    if (address === terms.beneficiary) return "village";
+    return address === terms.payer ? "fund" : "neighbour";
+  };
   return {
     id,
     contract: agreement.address,
@@ -83,6 +89,7 @@ export async function follow(world: World, id: string, copy?: string): Promise<A
     advance: (amount * terms.advance_bps) / 10_000,
     bounty: toDollars(terms.bounty),
     verdicts,
+    informer: last && !last.is_standing ? role(last.reporter) : undefined,
   };
 }
 
@@ -110,6 +117,8 @@ export class Game {
     const money = log("1,050 dollars of play money", () =>
       payer.dollar.send("mint", { to: fund.publicKey(), amount: toUnits(1_050) }),
     );
+    // Its failure is dealt with below, where the money is needed.
+    money.catch(() => {});
     const copy = await log("Your own copy of the contract", () => deployCopy(world, helper));
     const { agreement } = await world.contracts(helper, copy.address);
     await log("The contract reads three old pictures", async () => {
@@ -133,7 +142,7 @@ export class Game {
       beneficiary: village.publicKey(),
       token: world.deployment.test_dollar.address,
       parcel,
-      references: world.pictures(references),
+      references: world.names(references),
       first_day: period[0],
       last_day: period[1],
       amount: toUnits(1_000),
@@ -169,23 +178,20 @@ export class Game {
   }
 }
 
-export async function askFriendbot(keypair: Keypair): Promise<void> {
-  const answer = await fetch(`${FRIENDBOT}?addr=${keypair.publicKey()}`);
-  if (!answer.ok) throw new Error("The free account service of the test network does not answer");
-}
-
 async function deployCopy(world: World, keypair: Keypair) {
   const options = await world.options();
   const { reader, agreement } = world.deployment;
-  const call = await contract.Client.deploy(
-    { reader: reader.address, shortest_answer_time: ANSWER_TIME },
-    {
-      ...options,
-      ...contract.basicNodeSigner(keypair, options.networkPassphrase),
-      publicKey: keypair.publicKey(),
-      wasmHash: agreement.wasm_hash,
-      format: "hex",
-    },
+  const call = await retry(() =>
+    contract.Client.deploy(
+      { reader: reader.address, shortest_answer_time: ANSWER_TIME },
+      {
+        ...options,
+        ...contract.basicNodeSigner(keypair, options.networkPassphrase),
+        publicKey: keypair.publicKey(),
+        wasmHash: agreement.wasm_hash,
+        format: "hex",
+      },
+    ),
   );
   const sent = await call.signAndSend();
   const hash = sent.sendTransactionResponse!.hash;

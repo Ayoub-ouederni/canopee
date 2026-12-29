@@ -21,6 +21,22 @@ export function date(day: string | number): string {
   return `${Number(text.slice(6))} ${MONTHS[Number(text.slice(4, 6)) - 1]} ${text.slice(0, 4)}`;
 }
 
+/** Days from one date to another, such as 20260716 to 20260731. */
+export function daysBetween(first: string | number, last: string | number): number {
+  const time = (day: string | number) => {
+    const text = String(day);
+    return Date.UTC(+text.slice(0, 4), +text.slice(4, 6) - 1, +text.slice(6, 8));
+  };
+  return (time(last) - time(first)) / 86_400_000;
+}
+
+/** `10.6235° S, 64.8383° W` */
+export function coordinates({ latitude, longitude }: { latitude: number; longitude: number }) {
+  const side = (value: number, [plus, minus]: string) =>
+    `${Math.abs(value).toFixed(4)}° ${value < 0 ? minus : plus}`;
+  return `${side(latitude, "NS")}, ${side(longitude, "EW")}`;
+}
+
 export function percent(part: number, total: number): number {
   return total ? Math.round((100 * part) / total) : 0;
 }
@@ -53,6 +69,8 @@ const REFUSALS: Record<string, string> = {
   WrongImageTile: "These pieces show another place.",
   MissingPiece: "A piece of the picture that covers the parcel was left out.",
   ReceiptNeeded: "The contract does not know this picture yet and needs its receipt.",
+  UnknownKey: "Copernicus signed this picture with a key that the contract does not know yet.",
+  ParcelOnEdge: "This land is on the edge of two blocks of the picture. Move it by a few pixels.",
   NoDecision: "Clouds hide too much of the parcel. The contract does not guess.",
   OutsidePeriod: "This picture was not taken during the period of the agreement.",
   NotAForest: "Less than 90 % of this land was forest on all three reference pictures.",
@@ -74,10 +92,10 @@ export function explain(error: unknown): { name: string; text: string } {
   if (reason) return { name: reason, text: REFUSALS[reason] ?? "The contract refused." };
   // Browsers throw a TypeError when a request does not reach its server.
   if (error instanceof TypeError) return { name: NO_ANSWER, text: "The network is out of reach." };
-  return { name: NO_ANSWER, text: message ?? String(error) };
+  return { name: NO_ANSWER, text: `${message ?? error}.`.replace(/([.!?])\.$/, "$1") };
 }
 
-/** Classes of the official land map of Sentinel-2. */
+/** Classes of the map that Copernicus delivers with each picture. */
 export const CLASSES = [
   "no data",
   "saturated",
