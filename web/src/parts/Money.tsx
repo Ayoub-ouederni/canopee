@@ -1,0 +1,53 @@
+import type { Status } from "../lib/game";
+
+interface Props {
+  status?: Status;
+  amount?: number;
+  advance?: number;
+  bounty?: number;
+}
+
+const NAMES = {
+  fund: "Fund",
+  contract: "Locked in the contract",
+  village: "Village",
+  neighbour: "Neighbour",
+};
+
+/** Where every dollar of an agreement is. Without a status, the agreement does not exist yet. */
+export function Money({ status, amount = 1_000, advance = 200, bounty = 50 }: Props) {
+  const total = amount + bounty;
+  const rest = amount - advance;
+  const shares = (): Partial<Record<keyof typeof NAMES, number>> => {
+    switch (status) {
+      case undefined:
+        return { fund: total };
+      case "Paid":
+        return { fund: bounty, village: amount };
+      case "Lost":
+        return { fund: rest, village: advance, neighbour: bounty };
+      case "Refunded":
+        return { fund: rest + bounty, village: advance };
+      default:
+        return { contract: rest + bounty, village: advance };
+    }
+  };
+  const owned = shares();
+  return (
+    <dl className={`money ${status === "Alert" ? "frozen" : ""}`}>
+      {Object.entries(NAMES).map(([who, name]) => {
+        const dollars = owned[who as keyof typeof NAMES] ?? 0;
+        return (
+          <div
+            key={who}
+            className={`${who} ${dollars ? "" : "empty"}`}
+            style={{ flexGrow: dollars }}
+          >
+            <dt>{who === "contract" && status === "Alert" ? "Frozen in the contract" : name}</dt>
+            <dd>{dollars.toLocaleString("en")}</dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}

@@ -6,6 +6,12 @@
     "node": ">=22"
   },
   "scripts": {
+    "start": "node serve.mjs",
+    "build": "tsc -p web && vite build web",
+    "format": "prettier --write sdk tools web/src tests serve.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:page": "node tests/page.mjs",
+    "test:contracts": "cargo test --release --workspace",
     "look": "node tools/look.mjs",
     "verify": "scripts/verify.sh",
     "deploy": "node tools/deploy.mjs",
@@ -18,5 +24,17 @@
   },
   "overrides": {
     "axios": "^1.22.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/archivo": "^6.0.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   }
 }
