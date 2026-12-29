@@ -11,6 +11,7 @@ import { FILES, readReceipt } from "./prover.js";
  * @param recorded true if the reader already checked the receipt of this image
  */
 export function buildEvidence(prover, image, parcel, recorded = false) {
+  prover.check(parcel);
   const { product, entries } = readReceipt(image.message);
   const receipt = {
     message: image.message,
@@ -26,6 +27,11 @@ export function buildEvidence(prover, image, parcel, recorded = false) {
       : { tag: "Signed", values: [receipt] },
     ...Object.fromEntries(parts),
   };
+}
+
+/** Identifier of a signing key in the reader: the SHA-256 of its modulus, in hexadecimal. */
+export async function keyId(prover, certificate) {
+  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", prover.modulus(certificate))));
 }
 
 /** Reads the bits of an observation: one boolean per pixel, row by row. */

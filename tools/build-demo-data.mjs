@@ -5,8 +5,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { keyId } from "../sdk/evidence.js";
 import { FILES } from "../sdk/prover.js";
-import { fetchFiles, fetchReceipt, keyId, prover, root } from "./copernicus.mjs";
+import { fetchFiles, fetchReceipt, prover, root } from "./copernicus.mjs";
 
 const { areas, images } = JSON.parse(fs.readFileSync(path.join(root, "data/demo.json")));
 const index = [];
@@ -28,7 +29,7 @@ for (const product of images) {
   const file = `copernicus-${start}.der`;
   fs.writeFileSync(path.join(root, "data/certificates", file), certificate.raw);
   const day = product.slice(11, 19);
-  index.push({ day, product, key: keyId(certificate), certificate: file });
+  index.push({ day, product, key: await keyId(prover, certificate.raw), certificate: file });
   console.log(`${product}  ${Math.round(size / 1024)} KB`);
 }
 fs.writeFileSync(path.join(root, "data/images/index.json"), `${JSON.stringify(index, null, 2)}\n`);

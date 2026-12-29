@@ -36,6 +36,18 @@
     "certificate": "copernicus-2024-12-30.der"
   },
   {
+    "day": "20260716",
+    "product": "S2B_MSIL2A_20260716T143739_N0512_R096_T20LKP_20260716T181706",
+    "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+    "certificate": "copernicus-2025-12-19.der"
+  },
+  {
+    "day": "20260731",
+    "product": "S2C_MSIL2A_20260731T143741_N0512_R096_T20LKP_20260731T174302",
+    "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+    "certificate": "copernicus-2025-12-19.der"
+  },
+  {
     "day": "20260822",
     "product": "S2A_MSIL2A_20260822T143821_N0512_R096_T20LKP_20260823T020511",
     "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",

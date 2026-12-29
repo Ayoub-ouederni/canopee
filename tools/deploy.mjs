@@ -26,6 +26,7 @@ import {
 const KEY_DELAY = 14 * 86_400;
 /** The demo would be dull with real delays. A real deployment should use at least 30 days. */
 const SHORTEST_ANSWER_TIME = 60;
+const WEBSITE = ["lets-encrypt-2026-11-27.der", "lets-encrypt-yr1.der"];
 
 const account = await openAccount();
 const options = await network();
@@ -44,9 +45,15 @@ deployment.test_dollar = await deploy("test_dollar", null);
 const { reader } = openContracts(deployment, options, account);
 
 deployment.keys = [];
-for (const file of new Set(images.map((image) => image.certificate))) {
-  const certificate = fs.readFileSync(path.join(root, "data/certificates", file));
-  const { result, hash, fee } = await reader.send("add_certificate", { certificate });
+const signers = new Set(images.map((image) => image.certificate));
+// The website of the same Copernicus service already uses another authority. Its key may sign the
+// receipts one day: the reader accepts it too, through the certificate of an intermediate.
+for (const [file, issuer] of [...[...signers].map((file) => [file]), WEBSITE]) {
+  const read = (name) => name && fs.readFileSync(path.join(root, "data/certificates", name));
+  const { result, hash, fee } = await reader.send("add_certificate", {
+    certificate: read(file),
+    intermediate: read(issuer),
+  });
   deployment.keys.push({ key: toHex(result), certificate: file, transaction: hash });
   report(file, hash, fee);
 }

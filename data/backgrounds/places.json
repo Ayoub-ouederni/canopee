@@ -22,5 +22,9 @@
   "cut": {
     "latitude": -10.82205,
     "longitude": -65.09464
+  },
+  "haze": {
+    "latitude": -10.58493,
+    "longitude": -64.85565
   }
 }

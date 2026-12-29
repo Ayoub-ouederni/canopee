@@ -1,8 +1,9 @@
 /** The tools that prepare the evidence. No network needed. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildEvidence, fromHex, readBits, toHex } from "../sdk/evidence.js";
-import { locate } from "../sdk/place.js";
+import { dayOf, PRODUCT } from "../sdk/copernicus.js";
+import { buildEvidence, fromHex, keyId, readBits, toHex } from "../sdk/evidence.js";
+import { fit, locate } from "../sdk/place.js";
 import { FILES, readReceipt } from "../sdk/prover.js";
 import { demo, image, images, json, parcel, prover, read } from "./data.mjs";
 
@@ -17,6 +18,9 @@ test("the pixels tell the stories of the demo", () => {
   assert.equal(forest("20260822", "standing"), 81);
   assert.equal(forest("20250904", "cut") > 70, true);
   assert.equal(forest("20260822", "cut") < 10, true);
+  // Haze hides the forest on 16 July 2026. The next picture shows all of it.
+  assert.equal(forest("20260716", "haze") < 0.7 * 81, true);
+  assert.equal(forest("20260731", "haze"), 81);
 });
 
 test("one picture is not enough to tell a crop from a forest", () => {
@@ -61,6 +65,36 @@ test("evidence is small enough for one transaction", () => {
 test("a parcel outside the pack is refused", () => {
   const far = { ...parcel("standing"), column: 10, row: 10 };
   assert.throws(() => prover.look(image("20260822").packs, far));
+});
+
+test("a parcel moves to the nearest place that the contract can read", () => {
+  const free = parcel("standing");
+  assert.deepEqual(fit(free), free);
+  for (const side of [9, 24]) {
+    for (let at = -5; at < 1_840; at += 1) {
+      const moved = fit({ ...free, column: at, row: 1_840 - at, width: side, height: side });
+      prover.check(moved);
+      const wanted = Math.min(Math.max(at, 0), 1_830 - side);
+      assert.ok(Math.abs(moved.column - wanted) <= side / 2, `${side} pixels at ${at}`);
+    }
+  }
+  const across = { ...free, column: 1_276 };
+  assert.throws(() => prover.check(across), /ParcelOnEdge/);
+  assert.throws(() => buildEvidence(prover, image("20260822"), across), /ParcelOnEdge/);
+});
+
+test("a certificate leads to the name of its key", async () => {
+  for (const { key, certificate } of json("deployments/testnet.json").keys) {
+    assert.equal(await keyId(prover, read(`data/certificates/${certificate}`)), key);
+  }
+});
+
+test("names of images", () => {
+  for (const { product, day } of images) {
+    assert.match(product, PRODUCT);
+    assert.equal(dayOf(product), day);
+  }
+  assert.doesNotMatch(`${images[0].product}/../x`, PRODUCT);
 });
 
 test("coordinates lead to the right tile", () => {

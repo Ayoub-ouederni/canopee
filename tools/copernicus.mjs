@@ -1,83 +1,57 @@
-/**
- * Fetches signed receipts and images from public servers, and checks them.
- *
- * Receipts come from the Copernicus Traceability Service. Images come from the public copy of
- * Sentinel-2 on Google Cloud, which needs no account. Where they come from does not matter: a file
- * is only kept if its BLAKE3 hash is in the signed receipt.
- */
+/** Fetches signed receipts and images, checks them, and keeps them in `cache/`. */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import * as copernicus from "../sdk/copernicus.js";
 import { FILES, Prover, readReceipt } from "../sdk/prover.js";
-
-const TRACES = "https://trace.dataspace.copernicus.eu/api/v1/traces/name/";
-const BUCKET = "https://storage.googleapis.com/storage/v1/b/gcp-public-data-sentinel-2/o";
-const FILE_NAMES = { classes: "SCL_20m", near: "B8A_60m", short: "B12_60m" };
 
 export const root = path.resolve(import.meta.dirname, "..");
 export const prover = await Prover.load(fs.readFileSync(path.join(root, "sdk/prover.wasm")));
 
-/** Names of the images of a tile for a day (`yyyymmdd`) or a month (`yyyymm`). */
-export async function findProducts(tile, date) {
-  const [zone, band, square] = [tile.slice(0, 2), tile.slice(2, 3), tile.slice(3)];
-  const found = await Promise.all(
-    ["A", "B", "C"].map(async (satellite) => {
-      const prefix = `L2/tiles/${zone}/${band}/${square}/S2${satellite}_MSIL2A_${date}`;
-      const { prefixes = [] } = await json(`${BUCKET}?prefix=${prefix}&delimiter=/`);
-      return prefixes.map((name) => name.split("/").at(-2).replace(".SAFE", ""));
-    }),
-  );
-  // Values are only understood since processing version 05.00.
-  const usable = found.flat().filter((name) => /_N05\d\d_/.test(name));
-  return usable.sort((a, b) => a.slice(11).localeCompare(b.slice(11)));
+/** Names of the images of a tile for a day (`yyyymmdd`), a month (`yyyymm`) or a year (`yyyy`). */
+export function findProducts(tile, date) {
+  return copernicus.findProducts(tile, date, json);
 }
 
 /** The receipt that Copernicus signed when it made an image. */
 export async function fetchReceipt(product) {
-  const saved = path.join(root, "cache", product, "trace.json");
-  const traces = JSON.parse(
-    await cached(saved, () => bytes(`${TRACES}${product}.SAFE.zip`)).then((data) =>
-      data.toString(),
-    ),
-  );
-  const trace = traces.find(
-    ({ event, signature }) => event === "CREATE" && signature.message.includes("_B8A_60m.jp2"),
-  );
-  if (!trace) throw new Error(`Copernicus has no detailed receipt for ${product}`);
-  const { message, signature, certificate } = trace.signature;
-  return {
-    message: Buffer.from(message),
-    signature: Buffer.from(signature, "base64"),
-    certificate: Buffer.from(certificate, "base64"),
-  };
+  const file = path.join(root, "cache", product, "trace.json");
+  const traces = await cached(file, () => bytes(copernicus.receiptUrl(product)));
+  return copernicus.readTraces(JSON.parse(traces), product);
 }
 
 /** The three complete files of an image, checked against its receipt. */
 export async function fetchFiles(product, receipt) {
   const { hashes } = readReceipt(receipt.message);
-  const tile = product.slice(39, 44);
-  const folder = `L2/tiles/${tile.slice(0, 2)}/${tile[2]}/${tile.slice(3)}/${product}.SAFE/GRANULE/`;
-  let names;
+  let urls;
   const files = {};
   for (const name of FILES) {
-    const saved = path.join(root, "cache", product, `${FILE_NAMES[name]}.jp2`);
-    files[name] = await cached(saved, async () => {
-      names ??= (await json(`${BUCKET}?prefix=${folder}&maxResults=500`)).items ?? [];
-      const item = names.find((item) => item.name.endsWith(`_${FILE_NAMES[name]}.jp2`));
-      if (!item) throw new Error(`${FILE_NAMES[name]} is not in the public copy of ${product}`);
-      return bytes(`${BUCKET}/${encodeURIComponent(item.name)}?alt=media`);
+    const file = path.join(root, "cache", product, `${copernicus.FILE_NAMES[name]}.jp2`);
+    files[name] = await cached(file, async () => {
+      urls ??= await copernicus.fileUrls(product, json);
+      return bytes(urls[name]);
     });
     if (prover.fileHash(name, files[name]) !== hashes[name]) {
-      throw new Error(`${saved} is not the file that Copernicus signed`);
+      throw new Error(`${file} is not the file that Copernicus signed`);
     }
   }
   return files;
 }
 
-/** Identifier of a signing key in the reader: the SHA-256 of its modulus. */
-export function keyId(certificate) {
-  const { n } = certificate.publicKey.export({ format: "jwk" });
-  return crypto.createHash("sha256").update(Buffer.from(n, "base64url")).digest("hex");
+/** Share of the whole image that is under clouds, in percent. */
+export async function cloudCover(product) {
+  const text = (await bytes(copernicus.descriptionUrl(product))).toString();
+  return Number(/<Cloud_Coverage_Assessment>([\d.]+)</.exec(text)?.[1] ?? 100);
+}
+
+/**
+ * The certificate of the authority that signed a certificate, if the authority publishes it. Such an
+ * authority is itself vouched for by another one.
+ */
+export async function fetchIssuer(certificate) {
+  const { infoAccess } = new crypto.X509Certificate(certificate);
+  const url = /CA Issuers - URI:(\S+)/.exec(infoAccess ?? "")?.[1];
+  return url && bytes(url);
 }
 
 async function cached(file, download) {

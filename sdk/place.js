@@ -1,6 +1,9 @@
 /** Finds the pixels of Sentinel-2 images that show a place on Earth. */
 
 const PIXEL = 60;
+/** Pixels on each side of an image. */
+const IMAGE = 1830;
+const TILES = [192, 256];
 const BANDS = "CDEFGHJKLMNPQRSTUVWX";
 const COLUMNS = ["STUVWXYZ", "ABCDEFGH", "JKLMNPQR"];
 const ROWS = "ABCDEFGHJKLMNPQRSTUV";
@@ -21,6 +24,24 @@ export function locate(latitude, longitude) {
     column: Math.floor((east - left) / PIXEL),
     row: Math.floor((top - north) / PIXEL),
   };
+}
+
+/**
+ * The nearest place where the contract can read a parcel: inside the image, and inside one tile of
+ * the infrared files, which are made of tiles of 192 pixels, or 256 since September 2026.
+ */
+export function fit(parcel) {
+  const move = (wanted, length) => {
+    let start = Math.min(Math.max(wanted, 0), IMAGE - length);
+    for (const tile of TILES) {
+      const edge = Math.floor((start + length - 1) / tile) * tile;
+      if (edge <= start) continue;
+      start = 2 * (edge - start) > length ? edge - length : edge;
+    }
+    return start;
+  };
+  const { width, height } = parcel;
+  return { ...parcel, column: move(parcel.column, width), row: move(parcel.row, height) };
 }
 
 /** Transverse Mercator projection of the WGS 84 ellipsoid (UTM), exact to a few centimetres. */

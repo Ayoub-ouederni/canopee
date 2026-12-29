@@ -15,6 +15,8 @@
     "test:contracts": "cargo test --release --workspace",
     "verify": "scripts/verify.sh",
     "look": "node tools/look.mjs",
+    "agree": "node tools/agree.mjs",
+    "settle": "node tools/settle.mjs",
     "study": "node tools/study.mjs",
     "build": "tsc -p web && vite build web",
     "build:contracts": "scripts/build.sh",

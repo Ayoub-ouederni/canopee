@@ -36,6 +36,26 @@ const cut = play("cut", async (story) => {
   await story.settle();
 });
 
+const haze = play("haze", async (story) => {
+  // On the last day of the period, a haze makes the forest look lost.
+  await story.submit("neighbour", "20260716");
+  await story.submit("village", "20260731");
+  await story.settle();
+});
+/**
+ * The same haze, but nobody answers in time: the land is marked as lost, and even the fund cannot
+ * lock money for it again. Then anyone shows the next picture, and the mark goes away.
+ */
+const corrected = haze.then(() =>
+  play("haze", async (story) => {
+    await story.submit("neighbour", "20260716");
+    await story.settle();
+    await story.refusedAgain("NotAForest");
+    await story.restore("village", "20260731");
+    await story.createdAgain();
+  }),
+);
+
 /** Attempts to cheat, really sent: each one is a failed transaction that anyone can open. */
 const cheats = [];
 const cheating = play("standing", async (story) => {
@@ -98,14 +118,15 @@ const open = play("standing", async () => {}, {
   search_time: 366n * 86_400n,
 });
 
-const stories = await Promise.all([standing, lost, cut]);
+const stories = await Promise.all([standing, lost, cut, haze]);
+const correction = await corrected;
 await cheating;
 const { agreement: undecided } = await open;
-writeJson("deployments/testnet.json", { ...deployment, stories, cheats, undecided });
+writeJson("deployments/testnet.json", { ...deployment, stories, correction, cheats, undecided });
 for (const { what, refusal, transaction } of cheats) {
   console.log(`${what.padEnd(36)} ${refusal.padEnd(16)} ${transaction}`);
 }
-for (const { parcel, agreement, status, steps } of stories) {
+for (const { parcel, agreement, status, steps } of [...stories, correction]) {
   console.log(`\n${parcel}: agreement ${agreement}, ${status}`);
   for (const step of steps)
     console.log(`  ${step.what.padEnd(34)} ${step.transaction}  ${step.fee ?? ""}`);
@@ -189,6 +210,21 @@ async function play(name, script, changes = {}) {
         throw error;
       }
       throw new Error(`${reason} was expected`);
+    },
+    /** Asks for the same agreement again, without sending it. */
+    async refusedAgain(reason) {
+      const refusal = await payer.agreement
+        .simulate("create", { terms, nonce: 0n })
+        .catch((error) => error);
+      if (refusal.reason !== reason) throw new Error(`${reason} was expected`);
+    },
+    async createdAgain() {
+      await payer.agreement.simulate("create", { terms, nonce: 0n });
+    },
+    async restore(who, day) {
+      const evidence = evidenceOf(day, parcel);
+      const sent = await people[who].agreement.send("restore", { parcel, evidence });
+      note(`${who} corrects the loss with ${day}`, sent);
     },
     async settle() {
       const { agreement } = people.neighbour;
