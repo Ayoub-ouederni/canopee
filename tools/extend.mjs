@@ -2,7 +2,14 @@
  * Pays for the storage of a deployment, so that it stays readable for up to 180 days. Without this
  * the test network archives a contract after a week. Anyone can run it.
  */
-import { Contract, Operation, rpc, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import {
+  Contract,
+  Operation,
+  rpc,
+  SorobanDataBuilder,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
 import { network, openAccount, readJson } from "./stellar.mjs";
 
 /** Ledgers of 5 seconds in 179 days: the network allows 180. */
@@ -21,7 +28,10 @@ const code = names.map((name) =>
 );
 const instances = names.map((name) => new Contract(deployment[name].address).getFootprint());
 
-for (const [what, keys] of [["contracts", instances], ...code.map((key, i) => [`code of ${names[i]}`, [key]])]) {
+for (const [what, keys] of [
+  ["contracts", instances],
+  ...code.map((key, i) => [`code of ${names[i]}`, [key]]),
+]) {
   await extend(what, keys);
 }
 

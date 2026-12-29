@@ -9,7 +9,17 @@ import { contract, Keypair, Operation, rpc, TransactionBuilder } from "@stellar/
 import { toHex } from "../sdk/evidence.js";
 import { root } from "./copernicus.mjs";
 import {
-  demo, evidenceOf, fund, images, network, openAccount, openContracts, parcelOf, RPC_URLS, wasm, writeJson,
+  demo,
+  evidenceOf,
+  fund,
+  images,
+  network,
+  openAccount,
+  openContracts,
+  parcelOf,
+  RPC_URLS,
+  wasm,
+  writeJson,
 } from "./stellar.mjs";
 
 /** Public delay before a key without certificate works: 14 days. */
@@ -69,7 +79,7 @@ async function inParallel(items, job) {
     const helper = Keypair.random();
     await fund(helper);
     const contracts = openContracts(deployment, options, helper);
-    for (let next; (next = queue.shift()); ) results[next[0]] = await job(next[1], contracts);
+    for (let next; (next = queue.shift());) results[next[0]] = await job(next[1], contracts);
   };
   await Promise.all([worker(), worker(), worker()]);
   return results;
@@ -80,7 +90,11 @@ async function deploy(name, args) {
   const uploaded = await submit(upload);
   const wasmHash = crypto.createHash("sha256").update(wasm[name]).digest("hex");
   const call = await contract.Client.deploy(args, {
-    ...options, ...signer, publicKey: account.publicKey(), wasmHash, format: "hex",
+    ...options,
+    ...signer,
+    publicKey: account.publicKey(),
+    wasmHash,
+    format: "hex",
   });
   const sent = await call.signAndSend();
   const address = sent.result.options.contractId;

@@ -5,7 +5,15 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { toHex } from "../sdk/evidence.js";
 import {
-  demo, evidenceOf, fund, images, network, openContracts, parcelOf, readJson, writeJson,
+  demo,
+  evidenceOf,
+  fund,
+  images,
+  network,
+  openContracts,
+  parcelOf,
+  readJson,
+  writeJson,
 } from "./stellar.mjs";
 
 const DOLLAR = 10_000_000n;
@@ -31,15 +39,20 @@ const cut = play("cut", async (story) => {
 /** Attempts to cheat, really sent: each one is a failed transaction that anyone can open. */
 const cheats = [];
 const cheating = play("standing", async (story) => {
-  // With its receipt, so that the network plans enough resources to check a signature.
   const { parcel } = story;
+  const { agreement, address } = story.village;
   const good = () => evidenceOf("20260822", parcel);
   const flip = (bytes, at) => (bytes[at] ^= 1);
-  const cheat = async (what, reason, evidence, known = false) => {
-    const args = (evidence) => ({ id: story.id, evidence, reporter: story.village.address });
-    const { agreement } = story.village;
-    const others = known ? [(await agreement.simulate("record", { parcel, evidence: [evidence] })).call] : [];
-    const refusal = await agreement.sendRefused("submit", args(good()), args(evidence), others);
+  const simulated = async (method, args) => (await agreement.simulate(method, args)).call;
+  const cheat = async (what, reason, evidence, similar = good()) => {
+    const refusal = await agreement.sendRefused(
+      "submit",
+      { id: story.id, evidence, reporter: address },
+      [
+        await simulated("takes_effect", { id: story.id }),
+        await simulated("record", { parcel, evidence: [similar] }),
+      ],
+    );
     if (refusal.reason !== reason) throw new Error(`${what}: ${refusal.message}, not ${reason}`);
     cheats.push({ what, refusal: refusal.reason, transaction: refusal.hash });
   };
@@ -53,35 +66,49 @@ const cheating = play("standing", async (story) => {
   const south = parcelOf(demo.parcels.find((place) => place.id === "cut"));
   await cheat("show another place", "WrongImageTile", evidenceOf("20260822", south, true));
   // True pictures, but not good ones.
-  await cheat("show an old picture", "OutsidePeriod", evidenceOf("20240716", parcel, true), true);
-  await cheat("show clouds", "NoDecision", evidenceOf("20261004", parcel, true), true);
+  const old = evidenceOf("20240716", parcel, true);
+  await cheat("show an old picture", "OutsidePeriod", old, old);
+  const cloudy = evidenceOf("20261004", parcel, true);
+  await cheat("show clouds", "NoDecision", cloudy, cloudy);
 
   const field = demo.parcels.find((place) => place.id === "field");
   const farm = parcelOf(field);
   const terms = { ...story.terms, parcel: farm, references: picturesOf(field) };
-  const { agreement } = story.fund;
   const evidence = field.references.map((day) => evidenceOf(day, farm, true));
-  const reads = await Promise.all([
-    agreement.simulate("record", { parcel: farm, evidence }),
-    agreement.simulate("lost", { parcel: farm }),
+  const refusal = await story.fund.agreement.sendRefused("create", { terms, nonce: 1n }, [
+    (await story.fund.agreement.simulate("create", { terms: story.terms, nonce: 1n })).call,
+    await simulated("record", { parcel: farm, evidence }),
+    await simulated("lost", { parcel: farm }),
   ]);
-  const [honest, dishonest] = [story.terms, terms].map((terms) => ({ terms, nonce: 1n }));
-  const refusal = await agreement.sendRefused(
-    "create", honest, dishonest, reads.map(({ call }) => call),
-  );
   if (refusal.reason !== "NotAForest") throw refusal;
-  cheats.push({ what: "call a field a forest", refusal: refusal.reason, transaction: refusal.hash });
+  cheats.push({
+    what: "call a field a forest",
+    refusal: refusal.reason,
+    transaction: refusal.hash,
+  });
+});
+
+/**
+ * An agreement about one day only, and that day is cloudy. Nobody can decide it, so it stays open
+ * for a year: the web page uses it to show refusals to visitors without an account.
+ */
+const open = play("standing", async () => {}, {
+  first_day: 20261004,
+  last_day: 20261004,
+  search_time: 366n * 86_400n,
 });
 
 const stories = await Promise.all([standing, lost, cut]);
 await cheating;
-writeJson("deployments/testnet.json", { ...deployment, stories, cheats });
+const { agreement: undecided } = await open;
+writeJson("deployments/testnet.json", { ...deployment, stories, cheats, undecided });
 for (const { what, refusal, transaction } of cheats) {
   console.log(`${what.padEnd(36)} ${refusal.padEnd(16)} ${transaction}`);
 }
 for (const { parcel, agreement, status, steps } of stories) {
   console.log(`\n${parcel}: agreement ${agreement}, ${status}`);
-  for (const step of steps) console.log(`  ${step.what.padEnd(34)} ${step.transaction}  ${step.fee ?? ""}`);
+  for (const step of steps)
+    console.log(`  ${step.what.padEnd(34)} ${step.transaction}  ${step.fee ?? ""}`);
 }
 
 function picturesOf(place) {
@@ -91,7 +118,7 @@ function picturesOf(place) {
   });
 }
 
-async function play(name, script) {
+async function play(name, script, changes = {}) {
   const place = demo.parcels.find((parcel) => parcel.id === name);
   const parcel = parcelOf(place);
   const people = {};
@@ -99,7 +126,10 @@ async function play(name, script) {
     ["fund", "village", "neighbour"].map(async (who) => {
       const keypair = Keypair.random();
       await fund(keypair);
-      people[who] = { address: keypair.publicKey(), ...openContracts(deployment, options, keypair) };
+      people[who] = {
+        address: keypair.publicKey(),
+        ...openContracts(deployment, options, keypair),
+      };
     }),
   );
   const steps = [];
@@ -107,9 +137,13 @@ async function play(name, script) {
     steps.push({ what, transaction: hash, fee: fee && `${(fee / 1e7).toFixed(2)} XLM` });
 
   const { fund: payer, village } = people;
-  note("mint play money", await payer.test_dollar.send("mint", {
-    to: payer.address, amount: 2_100n * DOLLAR,
-  }));
+  note(
+    "mint play money",
+    await payer.test_dollar.send("mint", {
+      to: payer.address,
+      amount: 2_100n * DOLLAR,
+    }),
+  );
   const terms = {
     payer: payer.address,
     beneficiary: village.address,
@@ -123,6 +157,7 @@ async function play(name, script) {
     bounty: 50n * DOLLAR,
     answer_time: 60n,
     search_time: 3_600n,
+    ...changes,
   };
   const created = await payer.agreement.send("create", { terms, nonce: BigInt(Date.now()) });
   note("lock the money, pay the advance", created);
@@ -139,12 +174,16 @@ async function play(name, script) {
       const sent = await agreement.send("submit", { id, evidence, reporter: address });
       const { is_standing, forest, expected } = sent.result;
       note(`${who} shows ${day}: ${forest}/${expected}`, sent);
-      if (is_standing !== (forest * 10 >= expected * 7)) throw new Error("wrong verdict");
+      if (is_standing !== forest * 10 >= expected * 7) throw new Error("wrong verdict");
     },
     async refused(who, day, reason) {
       const { agreement, address } = people[who];
       try {
-        await agreement.simulate("submit", { id, evidence: evidenceOf(day, parcel), reporter: address });
+        await agreement.simulate("submit", {
+          id,
+          evidence: evidenceOf(day, parcel),
+          reporter: address,
+        });
       } catch (error) {
         if (error.reason === reason) return;
         throw error;
@@ -154,7 +193,8 @@ async function play(name, script) {
     async settle() {
       const { agreement } = people.neighbour;
       const { result: end } = await agreement.simulate("takes_effect", { id });
-      while (Date.now() / 1000 < Number(end) + 6) await new Promise((done) => setTimeout(done, 1000));
+      while (Date.now() / 1000 < Number(end) + 6)
+        await new Promise((done) => setTimeout(done, 1000));
       note("settle", await agreement.send("settle", { id }));
     },
   });

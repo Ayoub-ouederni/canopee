@@ -1,5 +1,12 @@
 /** Calls the contracts on the Stellar network, in a browser or in Node. */
-import { contract, Operation, rpc, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import {
+  contract,
+  Operation,
+  rpc,
+  SorobanDataBuilder,
+  TransactionBuilder,
+  xdr,
+} from "@stellar/stellar-sdk";
 
 const { SUCCESS } = rpc.Api.GetTransactionStatus;
 
@@ -76,23 +83,22 @@ export class Contract {
 
   /**
    * Sends a call that the contract must refuse, so that the refusal is public. The network cannot
-   * plan a call that fails, so its resources come from `good`, a similar call that works, and from
-   * `others`, any calls that together read the same storage as `bad`. Returns the refusal.
+   * plan a call that fails, so its resources come from `others`: simulated calls that work and that
+   * together read the same storage. Returns the refusal.
    */
-  async sendRefused(method, good, bad, others = []) {
-    const { call } = await this.simulate(method, good);
-    const args = this.spec.funcArgsToScVals(method, bad);
-    // The account that sends the transaction also approves the bad arguments.
-    const auth = (call.built.operations[0].auth ?? []).map((entry) => approve(entry, args));
+  async sendRefused(method, args, others) {
+    const values = this.spec.funcArgsToScVals(method, args);
+    const model = others.find(({ built }) => built.operations[0].auth?.length) ?? others[0];
     const operation = Operation.invokeContractFunction({
       contract: this.address,
       function: method,
-      args,
-      auth,
+      args: values,
+      // The account that sends the transaction also approves these arguments.
+      auth: (model.built.operations[0].auth ?? []).map((entry) => approve(entry, values)),
     });
-    const copy = TransactionBuilder.cloneFrom(call.built, {
+    const copy = TransactionBuilder.cloneFrom(others[0].built, {
       networkPassphrase: this.options.networkPassphrase,
-      sorobanData: [call, ...others].map((c) => c.simulationData.transactionData).reduce(combine),
+      sorobanData: others.map((call) => call.simulationData.transactionData).reduce(combine),
     });
     const sent = await this.#send(copy.clearOperations().addOperation(operation).build());
     if (sent.status === SUCCESS) throw new Error(`${sent.txHash} was accepted`);
@@ -133,7 +139,7 @@ export class Contract {
   }
 }
 
-/** Enough resources and storage for two calls. */
+/** Enough resources and storage for two calls, within the limits of one transaction. */
 function combine(a, b) {
   const [first, second] = [new SorobanDataBuilder(a), new SorobanDataBuilder(b)];
   const name = (key) => key.toXDR("base64");
@@ -143,8 +149,15 @@ function combine(a, b) {
   const read = merge(first.getReadOnly(), second.getReadOnly());
   const sum = (field) => Number(a.resources[field]) + Number(b.resources[field]);
   return first
-    .setFootprint(read.filter((key) => !names.has(name(key))), written)
-    .setResources(sum("instructions"), sum("diskReadBytes"), sum("writeBytes"))
+    .setFootprint(
+      read.filter((key) => !names.has(name(key))),
+      written,
+    )
+    .setResources(
+      Math.min(sum("instructions"), 400_000_000),
+      sum("diskReadBytes"),
+      sum("writeBytes"),
+    )
     .setResourceFee((BigInt(a.resourceFee) + BigInt(b.resourceFee)).toString())
     .build();
 }

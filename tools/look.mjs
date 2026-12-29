@@ -31,7 +31,9 @@ if (!day || Object.values(parcel).some(Number.isNaN)) {
 
 const products = await findProducts(parcel.tile, day);
 if (products.length === 0) {
-  console.error(`No image of tile ${parcel.tile} for ${day}. Try a month, such as ${day.slice(0, 6)}.`);
+  console.error(
+    `No image of tile ${parcel.tile} for ${day}. Try a month, such as ${day.slice(0, 6)}.`,
+  );
   process.exit(1);
 }
 if (day.length < 8) {
@@ -40,7 +42,9 @@ if (day.length < 8) {
 }
 
 const product = products.at(-1);
-console.log(`${product}\nParcel of ${width} x ${height} pixels at column ${parcel.column}, row ${parcel.row}`);
+console.log(
+  `${product}\nParcel of ${width} x ${height} pixels at column ${parcel.column}, row ${parcel.row}`,
+);
 const receipt = await fetchReceipt(product);
 const files = await fetchFiles(product, receipt);
 const packs = Object.fromEntries(
@@ -61,12 +65,16 @@ for (let row = 0; row < height; row++) {
   console.log(`  ${Array.from({ length: width }, pixel).join("")}`);
 }
 const { instructions } = call.simulationData.transactionData.resources;
-console.log(`\n## forest   .. no forest   ~~ cloud\n${Math.round(instructions / 1e6)} million instructions`);
+console.log(
+  `\n## forest   .. no forest   ~~ cloud\n${Math.round(instructions / 1e6)} million instructions`,
+);
 
 if (id && sending) {
   const reporter = account.publicKey();
   const sent = await contracts.agreement.send("submit", { id, evidence, reporter });
-  console.log(`Brought to the agreement: ${sent.result.is_standing ? "standing" : "lost"}\n${sent.hash}`);
+  console.log(
+    `Brought to the agreement: ${sent.result.is_standing ? "standing" : "lost"}\n${sent.hash}`,
+  );
 }
 
 async function parcelOfAgreement() {

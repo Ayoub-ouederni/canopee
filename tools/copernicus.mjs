@@ -36,7 +36,9 @@ export async function findProducts(tile, date) {
 export async function fetchReceipt(product) {
   const saved = path.join(root, "cache", product, "trace.json");
   const traces = JSON.parse(
-    await cached(saved, () => bytes(`${TRACES}${product}.SAFE.zip`)).then((data) => data.toString()),
+    await cached(saved, () => bytes(`${TRACES}${product}.SAFE.zip`)).then((data) =>
+      data.toString(),
+    ),
   );
   const trace = traces.find(
     ({ event, signature }) => event === "CREATE" && signature.message.includes("_B8A_60m.jp2"),

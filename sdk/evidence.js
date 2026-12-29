@@ -21,7 +21,9 @@ export function buildEvidence(prover, image, parcel, recorded = false) {
   return {
     product,
     key: fromHex(image.key),
-    origin: recorded ? { tag: "Recorded", values: undefined } : { tag: "Signed", values: [receipt] },
+    origin: recorded
+      ? { tag: "Recorded", values: undefined }
+      : { tag: "Signed", values: [receipt] },
     ...Object.fromEntries(parts),
   };
 }
