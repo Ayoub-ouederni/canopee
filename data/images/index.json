@@ -1,0 +1,56 @@
+[
+  {
+    "day": "20190807",
+    "product": "S2A_MSIL2A_20190807T143751_N0500_R096_T20LKP_20230702T001236",
+    "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+    "certificate": "copernicus-2023-05-16.der"
+  },
+  {
+    "day": "20201010",
+    "product": "S2A_MSIL2A_20201010T143731_N0500_R096_T20LKP_20230412T201623",
+    "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+    "certificate": "copernicus-2023-05-16.der"
+  },
+  {
+    "day": "20210717",
+    "product": "S2A_MSIL2A_20210717T143731_N0500_R096_T20LKP_20230225T022617",
+    "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+    "certificate": "copernicus-2023-05-16.der"
+  },
+  {
+    "day": "20230722",
+    "product": "S2B_MSIL2A_20230722T143729_N0509_R096_T20LKP_20230722T185154",
+    "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+    "certificate": "copernicus-2023-05-16.der"
+  },
+  {
+    "day": "20240716",
+    "product": "S2B_MSIL2A_20240716T143749_N0510_R096_T20LKP_20240716T184539",
+    "key": "e42de0673172415bd4911940b576d2a92e09c3ee51082fe9c1de683dc8db26b6",
+    "certificate": "copernicus-2024-07-09.der"
+  },
+  {
+    "day": "20250904",
+    "product": "S2C_MSIL2A_20250904T143801_N0511_R096_T20LKP_20250904T200200",
+    "key": "4b736b4248936808d33ed0213f07c8bed7485757f3b968a1292313a074721e5a",
+    "certificate": "copernicus-2024-12-30.der"
+  },
+  {
+    "day": "20260822",
+    "product": "S2A_MSIL2A_20260822T143821_N0512_R096_T20LKP_20260823T020511",
+    "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+    "certificate": "copernicus-2025-12-19.der"
+  },
+  {
+    "day": "20260904",
+    "product": "S2B_MSIL2A_20260904T143739_N0512_R096_T20LKP_20260904T181301",
+    "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+    "certificate": "copernicus-2025-12-19.der"
+  },
+  {
+    "day": "20261004",
+    "product": "S2B_MSIL2A_20261004T143739_N0513_R096_T20LKP_20261004T181302",
+    "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+    "certificate": "copernicus-2025-12-19.der"
+  }
+]

@@ -5,6 +5,7 @@
  * Sentinel-2 on Google Cloud, which needs no account. Where they come from does not matter: a file
  * is only kept if its BLAKE3 hash is in the signed receipt.
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { FILES, Prover, readReceipt } from "../sdk/prover.js";
@@ -68,6 +69,12 @@ export async function fetchFiles(product, receipt) {
     }
   }
   return files;
+}
+
+/** Identifier of a signing key in the reader: the SHA-256 of its modulus. */
+export function keyId(certificate) {
+  const { n } = certificate.publicKey.export({ format: "jwk" });
+  return crypto.createHash("sha256").update(Buffer.from(n, "base64url")).digest("hex");
 }
 
 async function cached(file, download) {

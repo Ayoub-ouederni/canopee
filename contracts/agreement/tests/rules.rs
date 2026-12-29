@@ -1,0 +1,456 @@
+//! The rules and the money, with a stand-in for the reader that says what each test needs.
+
+use canopee_agreement::{
+    AgreementContract, AgreementContractClient, AgreementError, Picture, Status, Terms, Verdict,
+};
+use canopee_reader_interface::{Evidence, ImagePart, Observation, Origin, Parcel, ReaderError};
+use canopee_testkit as testkit;
+use soroban_sdk::testutils::{Address as _, IssuerFlags, Ledger as _, MockAuth, MockAuthInvoke};
+use soroban_sdk::token::{StellarAssetClient, TokenClient};
+use soroban_sdk::{
+    contract, contractimpl, Address, Bytes, BytesN, Env, IntoVal, InvokeError, String, Vec,
+};
+
+const DAY: u64 = 86_400;
+/// 1 January 2027.
+const NEW_YEAR: u64 = 1_798_761_600;
+const ANSWER_TIME: u64 = 40 * DAY;
+const SEARCH_TIME: u64 = 60 * DAY;
+
+/// Repeats what the test announced for a picture.
+#[contract]
+struct StandIn;
+
+#[contractimpl]
+impl StandIn {
+    pub fn announce(env: Env, product: String, seen: Observation) {
+        env.storage().persistent().set(&product, &seen);
+    }
+
+    pub fn observe(env: Env, evidence: Evidence, _parcel: Parcel) -> Result<Observation, ReaderError> {
+        env.storage().persistent().get(&evidence.product).ok_or(ReaderError::UnknownKey)
+    }
+}
+
+struct World {
+    env: Env,
+    reader: StandInClient<'static>,
+    agreement: AgreementContractClient<'static>,
+    money: TokenClient<'static>,
+    issuer: soroban_sdk::testutils::StellarAssetIssuer,
+    payer: Address,
+    village: Address,
+    reporter: Address,
+}
+
+fn world() -> World {
+    let env = testkit::env();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(NEW_YEAR);
+    let reader = env.register(StandIn, ());
+    let agreement = env.register(AgreementContract, (&reader, DAY));
+    let [issuer, payer, village, reporter] = core::array::from_fn(|_| Address::generate(&env));
+    let asset = env.register_stellar_asset_contract_v2(issuer);
+    asset.issuer().set_flag(IssuerFlags::RevocableFlag);
+    StellarAssetClient::new(&env, &asset.address()).mint(&payer, &1_000_000);
+    World {
+        reader: StandInClient::new(&env, &reader),
+        agreement: AgreementContractClient::new(&env, &agreement),
+        money: TokenClient::new(&env, &asset.address()),
+        issuer: asset.issuer(),
+        env,
+        payer,
+        village,
+        reporter,
+    }
+}
+
+type Refusal = Result<AgreementError, InvokeError>;
+
+impl World {
+    /// A picture of a parcel of 100 pixels: the first `clear` are clear, the first `forest` are
+    /// forest.
+    fn picture(&self, day: u32, clear: u32, forest: u32) -> Evidence {
+        self.signed_by(1, true, day, clear, forest)
+    }
+
+    fn signed_by(&self, key: u8, certified: bool, day: u32, clear: u32, forest: u32) -> Evidence {
+        let env = &self.env;
+        let first = |count: u32| {
+            let byte = |i: u32| (0..8).filter(|bit| i * 8 + bit < count).map(|bit| 0x80 >> bit).sum();
+            Bytes::from_slice(env, &core::array::from_fn::<u8, 13, _>(|i| byte(i as u32)))
+        };
+        let name = format!("{day}-{key}-{clear}-{forest}");
+        let product = String::from_str(env, &name);
+        let key = BytesN::from_array(env, &[key; 32]);
+        let (clear, forest) = (first(clear), first(forest));
+        let seen = Observation { acquired_on: day, key: key.clone(), certified, clear, forest };
+        self.reader.announce(&product, &seen);
+        let empty = ImagePart {
+            chunks: 0,
+            spans: Bytes::new(env),
+            data: Bytes::new(env),
+            siblings: Bytes::new(env),
+            header: 0,
+            tiles: Vec::new(env),
+        };
+        let [classes, near, short] = [&empty; 3].map(Clone::clone);
+        Evidence { product, key, origin: Origin::Recorded, classes, near, short }
+    }
+
+    /// An agreement for 2027: 1,000 for the community, 300 in advance, and 100 for a proof of loss.
+    fn terms(&self) -> Terms {
+        let parcel = testkit::parcel(&self.env, (100, 200));
+        let parcel = Parcel { width: 10, height: 10, ..parcel };
+        let mut references = Vec::new(&self.env);
+        for day in [20240801, 20250801, 20260801] {
+            let evidence = self.picture(day, 100, 100);
+            self.agreement.record(&parcel, &evidence);
+            references.push_back(Picture { product: evidence.product, key: evidence.key });
+        }
+        Terms {
+            payer: self.payer.clone(),
+            beneficiary: self.village.clone(),
+            token: self.money.address.clone(),
+            parcel,
+            references,
+            first_day: 20270101,
+            last_day: 20271231,
+            amount: 1_000,
+            advance_bps: 3_000,
+            bounty: 100,
+            answer_time: ANSWER_TIME,
+            search_time: SEARCH_TIME,
+        }
+    }
+
+    fn create(&self) -> u32 {
+        self.agreement.create(&self.terms())
+    }
+
+    fn submit(&self, id: u32, evidence: &Evidence) -> Result<Verdict, Refusal> {
+        self.agreement.try_submit(&id, evidence, &self.reporter).map(Result::unwrap)
+    }
+
+    /// Brings a fully clear picture and returns whether the forest stands.
+    fn show(&self, id: u32, day: u32, forest: u32) -> Result<bool, Refusal> {
+        self.submit(id, &self.picture(day, 100, forest)).map(|verdict| verdict.is_standing)
+    }
+
+    fn status(&self, id: u32) -> Status {
+        self.agreement.agreement(&id).unwrap().status
+    }
+
+    fn at(&self, days: u64) {
+        self.env.ledger().set_timestamp(NEW_YEAR + days * DAY);
+    }
+
+    fn balances(&self) -> [i128; 4] {
+        [&self.payer, &self.village, &self.reporter, &self.agreement.address]
+            .map(|owner| self.money.balance(owner))
+    }
+}
+
+fn refusal<T>(error: AgreementError) -> Result<T, Refusal> {
+    Err(Ok(error))
+}
+
+#[test]
+fn a_false_alarm_can_be_answered() {
+    let world = world();
+    let id = world.create();
+    world.at(200);
+    assert_eq!(world.show(id, 20270710, 20), Ok(false));
+    assert_eq!(world.status(id), Status::Alert);
+
+    // Not with an older picture, nor with one that leaves time to plant something else.
+    assert_eq!(world.show(id, 20270709, 100), refusal(AgreementError::NotAnAnswer));
+    assert_eq!(world.show(id, 20270810, 100), refusal(AgreementError::NotAnAnswer));
+    assert_eq!(world.show(id, 20270809, 100), Ok(true));
+    assert_eq!(world.status(id), Status::Standing);
+
+    // The same loss cannot be reported again, nor one that this picture already answers.
+    assert_eq!(world.show(id, 20270710, 20), refusal(AgreementError::AlreadyUsed));
+    assert_eq!(world.show(id, 20270711, 20), refusal(AgreementError::AlreadyAnswered));
+    // A new loss can.
+    world.at(300);
+    assert_eq!(world.show(id, 20271001, 20), Ok(false));
+    world.at(340);
+    assert_eq!(world.agreement.settle(&id), Status::Lost);
+    assert_eq!(world.balances(), [998_900 + 700, 300, 100, 0]);
+}
+
+#[test]
+fn an_alert_waits_for_the_pictures_that_could_answer_it() {
+    let world = world();
+    let mut terms = world.terms();
+    terms.answer_time = DAY;
+    let id = world.agreement.create(&terms);
+    // 10 July 2027 is day 190 of the year, counted from zero. Reported the next day.
+    world.at(191);
+    assert_eq!(world.show(id, 20270710, 0), Ok(false));
+    // The answer time is one day, but the pictures of the next 30 days do not exist yet.
+    let end = NEW_YEAR + (191 + 30 + 5) * DAY;
+    assert_eq!(world.agreement.takes_effect(&id), end);
+    world.env.ledger().set_timestamp(end - 1);
+    assert_eq!(world.agreement.try_settle(&id), Err(Ok(AgreementError::TooEarly)));
+    assert_eq!(world.show(id, 20270809, 100), Ok(true));
+}
+
+#[test]
+fn a_standing_forest_is_paid_after_the_period_only() {
+    let world = world();
+    let id = world.create();
+    world.at(20);
+    assert_eq!(world.show(id, 20270110, 100), Ok(true));
+    world.at(365 + 39);
+    assert_eq!(world.agreement.try_settle(&id), Err(Ok(AgreementError::TooEarly)));
+    // Until the last day, someone can still show a loss.
+    assert_eq!(world.show(id, 20271231, 69), Ok(false));
+    world.at(365 + 39 + 40);
+    assert_eq!(world.agreement.settle(&id), Status::Lost);
+}
+
+#[test]
+fn thresholds() {
+    let cases = [
+        // clear, forest, expected answer
+        (100, 70, Ok(true)),
+        (100, 69, Ok(false)),
+        // Clouds on 10 % of the forest are fine if they cannot change the answer.
+        (90, 70, Ok(true)),
+        (90, 59, Ok(false)),
+        (90, 60, refusal(AgreementError::NoDecision)),
+        (90, 69, refusal(AgreementError::NoDecision)),
+        (89, 89, refusal(AgreementError::NoDecision)),
+        (89, 0, refusal(AgreementError::NoDecision)),
+        // Hidden pixels never count as forest, whatever the image says.
+        (90, 100, Ok(true)),
+    ];
+    for (clear, forest, expected) in cases {
+        let world = world();
+        let id = world.create();
+        let verdict = world.submit(id, &world.picture(20270601, clear, forest));
+        assert_eq!(verdict.clone().map(|v| v.is_standing), expected, "{clear} {forest}");
+        if let Ok(verdict) = verdict {
+            assert_eq!((verdict.clear, verdict.forest), (clear, forest.min(clear)));
+        }
+    }
+}
+
+#[test]
+fn references() {
+    let world = world();
+    let good = world.terms();
+    let refuse = |change: &dyn Fn(&mut Terms), error| {
+        let mut terms = good.clone();
+        change(&mut terms);
+        assert_eq!(world.agreement.try_create(&terms), Err(Ok(error)));
+    };
+    let with = |terms: &mut Terms, evidence: Evidence| {
+        world.agreement.record(&terms.parcel, &evidence);
+        terms.references.push_back(Picture { product: evidence.product, key: evidence.key });
+    };
+    refuse(&|t| t.references.remove_unchecked(0), AgreementError::TooFewReferences);
+    refuse(&|t| with(t, world.picture(20260901, 100, 100)), AgreementError::SameYear);
+    refuse(&|t| with(t, world.picture(20270101, 100, 100)), AgreementError::ReferenceTooRecent);
+    refuse(&|t| with(t, world.signed_by(2, false, 20230801, 100, 100)), AgreementError::KeyNotAccepted);
+    refuse(&|t| with(t, world.picture(20230801, 89, 100)), AgreementError::NotAForest);
+    refuse(&|t| with(t, world.picture(20230801, 100, 89)), AgreementError::NotAForest);
+    refuse(&|t| t.parcel.column += 1, AgreementError::UnknownReference);
+    refuse(
+        &|t| {
+            let evidence = world.picture(20230801, 100, 100);
+            t.references.push_back(Picture { product: evidence.product, key: evidence.key });
+        },
+        AgreementError::UnknownReference,
+    );
+
+    // Ten more pixels were bare in 2023: they are left out, and the others must stand.
+    let mut terms = good.clone();
+    with(&mut terms, world.picture(20230801, 100, 90));
+    let id = world.agreement.create(&terms);
+    let verdict = world.submit(id, &world.picture(20270601, 100, 63)).unwrap();
+    assert_eq!((verdict.expected, verdict.forest, verdict.is_standing), (90, 63, true));
+}
+
+#[test]
+fn terms_must_make_sense() {
+    let world = world();
+    let good = world.terms();
+    let changes: [&dyn Fn(&mut Terms); 16] = [
+        &|t| t.amount = 0,
+        &|t| t.amount = -1,
+        &|t| t.amount = i128::MAX,
+        &|t| t.bounty = -1,
+        &|t| t.bounty = i128::MAX,
+        &|t| t.advance_bps = 5_001,
+        &|t| t.first_day = 20270230,
+        &|t| t.last_day = 20261231,
+        &|t| t.last_day = 20280103,
+        &|t| t.answer_time = DAY - 1,
+        &|t| t.answer_time = u64::MAX,
+        &|t| t.search_time = 0,
+        &|t| t.search_time = 400 * DAY,
+        &|t| t.beneficiary = t.payer.clone(),
+        &|t| t.parcel.width = 0,
+        &|t| t.parcel.height = 25,
+    ];
+    for (i, change) in changes.iter().enumerate() {
+        let mut terms = good.clone();
+        change(&mut terms);
+        let result = world.agreement.try_create(&terms);
+        assert_eq!(result, Err(Ok(AgreementError::InvalidTerms)), "change {i}");
+    }
+    assert_eq!(world.agreement.count(), 0);
+    assert_eq!(world.agreement.try_settle(&0), Err(Ok(AgreementError::UnknownAgreement)));
+    assert_eq!(world.agreement.create(&good), 0);
+    assert_eq!(world.agreement.create(&good), 1);
+}
+
+#[test]
+fn a_key_without_certificate_needs_both_sides() {
+    let world = world();
+    let id = world.create();
+    let evidence = world.signed_by(2, false, 20270601, 100, 100);
+    assert_eq!(world.submit(id, &evidence), refusal(AgreementError::KeyNotAccepted));
+
+    let sign = |who: &[&Address]| {
+        let invoke = MockAuthInvoke {
+            contract: &world.agreement.address,
+            fn_name: "accept_key",
+            args: (id, evidence.key.clone()).into_val(&world.env),
+            sub_invokes: &[],
+        };
+        let auths: std::vec::Vec<_> =
+            who.iter().map(|address| MockAuth { address, invoke: &invoke }).collect();
+        world.env.mock_auths(&auths);
+        world.agreement.try_accept_key(&id, &evidence.key).is_ok()
+    };
+    assert!(!sign(&[&world.payer]));
+    assert!(!sign(&[&world.village]));
+    assert!(!sign(&[&world.reporter, &world.payer]));
+    assert!(sign(&[&world.payer, &world.village]));
+    assert_eq!(world.submit(id, &evidence).map(|verdict| verdict.is_standing), Ok(true));
+}
+
+#[test]
+fn only_the_payer_can_lock_its_money() {
+    let world = world();
+    let terms = world.terms();
+    world.env.mock_auths(&[]);
+    assert!(world.agreement.try_create(&terms).is_err());
+    assert_eq!(world.balances(), [1_000_000, 0, 0, 0]);
+}
+
+#[test]
+fn nobody_can_block_a_payment() {
+    let world = world();
+    let id = world.create();
+    assert_eq!(world.show(id, 20270601, 0), Ok(false));
+    world.at(300);
+
+    // The reporter cannot receive money. The payer still gets its refund.
+    let asset = StellarAssetClient::new(&world.env, &world.money.address);
+    asset.set_authorized(&world.reporter, &false);
+    assert_eq!(world.agreement.settle(&id), Status::Lost);
+    assert_eq!(world.balances(), [998_900 + 700, 300, 0, 100]);
+    let token = &world.money.address;
+    assert_eq!(world.agreement.credit(token, &world.reporter), 100);
+    let withdraw = |owner| world.agreement.try_withdraw(token, owner).map(Result::unwrap);
+    assert_eq!(withdraw(&world.reporter), refusal(AgreementError::NothingToWithdraw));
+    assert_eq!(withdraw(&world.village), refusal(AgreementError::NothingToWithdraw));
+
+    asset.set_authorized(&world.reporter, &true);
+    assert_eq!(withdraw(&world.reporter), Ok(100));
+    assert_eq!(withdraw(&world.reporter), refusal(AgreementError::NothingToWithdraw));
+    assert_eq!(world.balances(), [998_900 + 700, 300, 100, 0]);
+    let _ = &world.issuer;
+}
+
+/// A community without an account yet: the advance waits, and the agreement still works.
+#[test]
+fn a_community_without_an_account() {
+    let world = world();
+    let mut terms = world.terms();
+    let stranger = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
+    terms.beneficiary = Address::from_str(&world.env, stranger);
+    world.agreement.create(&terms);
+    assert_eq!(world.agreement.credit(&terms.token, &terms.beneficiary), 300);
+    assert_eq!(world.balances(), [998_900, 0, 0, 1_100]);
+}
+
+/// 300 stories of 50 random actions. After each one, the contract holds exactly what it owes.
+#[test]
+fn random_actions_neither_create_nor_lose_money() {
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut random = |limit: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 33) as u32 % limit
+    };
+    let mut ends = [0; 6];
+    for story in 0..300 {
+        let world = world();
+        let asset = StellarAssetClient::new(&world.env, &world.money.address);
+        let mut terms = world.terms();
+        terms.amount = 1 + random(5_000) as i128;
+        terms.advance_bps = random(5_001);
+        terms.bounty = random(3) as i128 * 37;
+        let mut statuses: std::vec::Vec<Status> = std::vec![];
+        let mut today = 0;
+        for _ in 0..50 {
+            let id = random(statuses.len() as u32 + 1);
+            match random(10) {
+                0 | 1 if statuses.len() < 3 => {
+                    if world.agreement.try_create(&terms).is_ok() {
+                        statuses.push(Status::Waiting);
+                    }
+                }
+                0..=4 => {
+                    let day = 20270001 + (1 + random(12)) * 100 + random(28);
+                    let forest = [100, 100, 80, 65, 0][random(5) as usize];
+                    let clear = [100, 100, 95, 50][random(4) as usize];
+                    let _ = world.submit(id, &world.picture(day, clear, forest));
+                }
+                5 | 6 => {
+                    let _ = world.agreement.try_settle(&id);
+                }
+                7 => {
+                    let owner = [&world.village, &world.reporter][random(2) as usize];
+                    asset.set_authorized(owner, &(random(2) == 0));
+                }
+                8 => {
+                    let owner = [&world.village, &world.reporter][random(2) as usize];
+                    let _ = world.agreement.try_withdraw(&world.money.address, owner);
+                }
+                _ => {
+                    today += random(200) as u64;
+                    world.at(today);
+                }
+            }
+
+            let mut owed: i128 = [&world.village, &world.reporter, &world.payer]
+                .map(|owner| world.agreement.credit(&world.money.address, owner))
+                .iter()
+                .sum();
+            for (id, before) in statuses.iter_mut().enumerate() {
+                let agreement = world.agreement.agreement(&(id as u32)).unwrap();
+                assert!(!before.is_final() || *before == agreement.status, "story {story}");
+                *before = agreement.status;
+                if !agreement.status.is_final() {
+                    let terms = &agreement.terms;
+                    let advance = terms.amount * terms.advance_bps as i128 / 10_000;
+                    owed += terms.amount - advance + terms.bounty;
+                }
+            }
+            let balances = world.balances();
+            assert_eq!(balances[3], owed, "story {story}");
+            assert_eq!(balances.iter().sum::<i128>(), 1_000_000, "story {story}");
+        }
+        statuses.iter().for_each(|status| ends[*status as usize] += 1);
+    }
+    // The stories really visit every status.
+    assert!(ends.iter().all(|count| *count > 5), "{ends:?}");
+}

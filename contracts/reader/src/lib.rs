@@ -110,9 +110,11 @@ fn config(env: &Env) -> Config {
     env.storage().instance().get(&Storage::Config).unwrap()
 }
 
-/// Pays for the storage of the contract, when needed, so that it never goes to sleep.
+/// Keeps the settings of the contract readable. Its code is much larger and its storage costs more:
+/// a separate command pays for it (`npm run extend`), so that no caller gets a surprising bill.
 fn keep_alive(env: &Env) {
-    env.storage().instance().extend_ttl(30 * DAY, 90 * DAY);
+    let contract = env.current_contract_address();
+    env.deployer().extend_ttl_for_contract_instance(contract, 30 * DAY, 90 * DAY);
 }
 
 /// Same for one entry: images and keys must stay readable for the whole life of an agreement.

@@ -276,6 +276,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "canopee-agreement"
+version = "0.1.0"
+dependencies = [
+ "canopee-core",
+ "canopee-reader",
+ "canopee-reader-interface",
+ "canopee-test-dollar",
+ "canopee-testkit",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "canopee-core"
 version = "0.1.0"
 dependencies = [
@@ -314,6 +326,13 @@ name = "canopee-reader-interface"
 version = "0.1.0"
 dependencies = [
  "canopee-core",
+ "soroban-sdk",
+]
+
+[[package]]
+name = "canopee-test-dollar"
+version = "0.1.0"
+dependencies = [
  "soroban-sdk",
 ]
 

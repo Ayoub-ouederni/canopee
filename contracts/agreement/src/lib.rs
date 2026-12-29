@@ -1,0 +1,427 @@
+//! Pays a community while its forest stands.
+//!
+//! A payer locks money for a parcel. Later, anyone brings signed satellite pictures and the
+//! contract decides alone:
+//!
+//! - a clear picture with the forest: the community is paid, unless someone objects in time;
+//! - a clear picture without it: the money is frozen, and anyone can answer with a clear picture
+//!   taken in the next 30 days. Haze can hide a forest for a day, but no forest grows back in a
+//!   month. Without an answer in time, the money goes back;
+//! - no clear picture at all: the money goes back too.
+//!
+//! There is no administrator, and the code cannot be replaced.
+#![no_std]
+
+mod land;
+mod money;
+mod pixels;
+mod types;
+
+use canopee_core::date;
+use canopee_reader_interface::{Evidence, Observation, Parcel, ReaderClient};
+use pixels::{judge, Pixels};
+use soroban_sdk::{
+    contract, contractevent, contractimpl, contracttype, panic_with_error, Address, Bytes,
+    BytesN, Env, InvokeError, Symbol, Vec,
+};
+pub use types::*;
+
+/// Ledgers of 5 seconds in a day.
+const DAY: u32 = 17_280;
+const DAY_SECONDS: u64 = 86_400;
+/// Days after a loss during which a picture of the forest shows that it was a false alarm.
+const ANSWER_DAYS: u32 = 30;
+/// Days that Copernicus may need to publish a picture. An alert never ends before all the pictures
+/// that could answer it are public.
+const PUBLICATION_DAYS: u32 = 5;
+/// The community may get at most half of the money in advance.
+const MAX_ADVANCE_BPS: u32 = 5_000;
+const MAX_PERIOD_DAYS: u32 = 366;
+/// Longest delays, in seconds.
+const MAX_TIME: u64 = 366 * DAY_SECONDS;
+
+#[contracttype]
+enum Storage {
+    Config,
+    /// Number of agreements.
+    Count,
+    Agreement(u32),
+    /// What a picture shows of a parcel, by hash of their names.
+    Sight(BytesN<32>),
+    /// Lost pixels in a square of 16 x 16: tile, column and row of the square.
+    Lost(Symbol, u32, u32),
+    /// Money waiting for someone: token and owner.
+    Credit(Address, Address),
+}
+
+#[contractevent]
+pub struct Created {
+    #[topic]
+    pub id: u32,
+    #[topic]
+    pub payer: Address,
+    #[topic]
+    pub beneficiary: Address,
+    pub amount: i128,
+    pub advance: i128,
+    pub bounty: i128,
+}
+
+/// A picture was accepted.
+#[contractevent]
+pub struct Judged {
+    #[topic]
+    pub id: u32,
+    pub verdict: Verdict,
+    pub status: Status,
+    pub deadline: u64,
+}
+
+#[contractevent]
+pub struct Settled {
+    #[topic]
+    pub id: u32,
+    pub status: Status,
+    pub to_community: i128,
+    pub to_payer: i128,
+    pub to_reporter: i128,
+}
+
+#[contractevent]
+pub struct KeyAccepted {
+    #[topic]
+    pub id: u32,
+    pub key: BytesN<32>,
+}
+
+#[contract]
+pub struct AgreementContract;
+
+#[contractimpl]
+impl AgreementContract {
+    pub fn __constructor(env: Env, reader: Address, shortest_answer_time: u64) {
+        let config = Config { reader, shortest_answer_time };
+        env.storage().instance().set(&Storage::Config, &config);
+        env.storage().instance().set(&Storage::Count, &0u32);
+    }
+
+    /// Reads a picture of a parcel and keeps the result, to serve as a reference. Open to anyone.
+    pub fn record(
+        env: Env,
+        parcel: Parcel,
+        evidence: Evidence,
+    ) -> Result<Observation, AgreementError> {
+        keep_alive(&env);
+        let picture = Picture { product: evidence.product.clone(), key: evidence.key.clone() };
+        let seen = observe(&env, &evidence, &parcel)?;
+        land::record(&env, &parcel, &picture, &seen);
+        Ok(seen)
+    }
+
+    /// The forest that an agreement would protect with these references: one bit per pixel.
+    pub fn forest(
+        env: Env,
+        parcel: Parcel,
+        references: Vec<Picture>,
+        first_day: u32,
+    ) -> Result<Bytes, AgreementError> {
+        land::forest(&env, &parcel, &references, first_day).map(|forest| forest.write(&env))
+    }
+
+    /// Locks the money of the payer, pays the advance, and returns the number of the agreement.
+    pub fn create(env: Env, terms: Terms) -> Result<u32, AgreementError> {
+        terms.payer.require_auth();
+        keep_alive(&env);
+        check(&terms, &config(&env))?;
+        let forest = land::forest(&env, &terms.parcel, &terms.references, terms.first_day)?;
+
+        let id = Self::count(env.clone());
+        env.storage().instance().set(&Storage::Count, &(id + 1));
+        let agreement = Agreement {
+            created_at: env.ledger().timestamp(),
+            status: Status::Waiting,
+            deadline: 0,
+            forest: forest.write(&env),
+            verdicts: Vec::new(&env),
+            lost: Bytes::new(&env),
+            accepted_keys: Vec::new(&env),
+            terms,
+        };
+        save(&env, id, &agreement);
+
+        let terms = &agreement.terms;
+        let advance = advance(terms);
+        money::lock(&env, &terms.token, &terms.payer, terms.amount + terms.bounty);
+        money::pay(&env, &terms.token, &terms.beneficiary, advance);
+        Created {
+            id,
+            payer: terms.payer.clone(),
+            beneficiary: terms.beneficiary.clone(),
+            amount: terms.amount,
+            advance,
+            bounty: terms.bounty,
+        }
+        .publish(&env);
+        Ok(id)
+    }
+
+    /// Brings a picture of the period. Open to anyone: the picture speaks, not its sender. The
+    /// `reporter` gets the bounty if the picture ends up proving a loss.
+    pub fn submit(
+        env: Env,
+        id: u32,
+        evidence: Evidence,
+        reporter: Address,
+    ) -> Result<Verdict, AgreementError> {
+        keep_alive(&env);
+        let mut agreement = load(&env, id)?;
+        if agreement.status.is_final() {
+            return Err(AgreementError::AlreadySettled);
+        }
+        let now = env.ledger().timestamp();
+        if now >= takes_effect(&agreement) {
+            return Err(AgreementError::TooLate);
+        }
+
+        let terms = &agreement.terms;
+        let seen = observe(&env, &evidence, &terms.parcel)?;
+        if !seen.certified && !agreement.accepted_keys.contains(&seen.key) {
+            return Err(AgreementError::KeyNotAccepted);
+        }
+        let day = seen.acquired_on;
+        if day < terms.first_day || day > terms.last_day {
+            return Err(AgreementError::OutsidePeriod);
+        }
+        if agreement.verdicts.iter().any(|verdict| verdict.acquired_on == day) {
+            return Err(AgreementError::AlreadyUsed);
+        }
+        let [forest, clear, still] =
+            [&agreement.forest, &seen.clear, &seen.forest].map(Pixels::read);
+        let count = judge(&forest, &clear, &still).ok_or(AgreementError::NoDecision)?;
+
+        let answer_until = now + terms.answer_time;
+        if count.is_standing {
+            if let Some(loss) = open_loss(&agreement) {
+                if !answers(day, loss) {
+                    return Err(AgreementError::NotAnAnswer);
+                }
+            }
+            if agreement.status != Status::Standing {
+                agreement.status = Status::Standing;
+                agreement.deadline = answer_until;
+            }
+        } else {
+            if agreement.status == Status::Alert {
+                return Err(AgreementError::AlreadyReported);
+            }
+            let mut others = agreement.verdicts.iter();
+            if others.any(|other| other.is_standing && answers(other.acquired_on, day)) {
+                return Err(AgreementError::AlreadyAnswered);
+            }
+            agreement.status = Status::Alert;
+            agreement.deadline =
+                answer_until.max(end_of(day) + days(ANSWER_DAYS + PUBLICATION_DAYS));
+            agreement.lost = count.lost.write(&env);
+        }
+
+        let verdict = Verdict {
+            acquired_on: day,
+            expected: count.expected,
+            clear: count.clear,
+            forest: count.forest,
+            is_standing: count.is_standing,
+            reporter,
+        };
+        agreement.verdicts.push_back(verdict.clone());
+        save(&env, id, &agreement);
+        let (status, deadline) = (agreement.status, takes_effect(&agreement));
+        Judged { id, verdict: verdict.clone(), status, deadline }.publish(&env);
+        Ok(verdict)
+    }
+
+    /// Moves the money once the time to answer is over. Open to anyone.
+    pub fn settle(env: Env, id: u32) -> Result<Status, AgreementError> {
+        keep_alive(&env);
+        let mut agreement = load(&env, id)?;
+        if agreement.status.is_final() {
+            return Err(AgreementError::AlreadySettled);
+        }
+        if env.ledger().timestamp() < takes_effect(&agreement) {
+            return Err(AgreementError::TooEarly);
+        }
+
+        let terms = agreement.terms.clone();
+        let rest = terms.amount - advance(&terms);
+        let (status, to_community, to_payer, to_reporter) = match agreement.status {
+            Status::Standing => (Status::Paid, rest, terms.bounty, 0),
+            Status::Alert => (Status::Lost, 0, rest, terms.bounty),
+            _ => (Status::Refunded, 0, rest + terms.bounty, 0),
+        };
+        // The new status is saved before any payment.
+        agreement.status = status;
+        save(&env, id, &agreement);
+        if status == Status::Lost {
+            land::record_lost(&env, &terms.parcel, &Pixels::read(&agreement.lost));
+            // The last picture is the one that opened the alert.
+            let reporter = agreement.verdicts.last_unchecked().reporter;
+            money::pay(&env, &terms.token, &reporter, to_reporter);
+        }
+        money::pay(&env, &terms.token, &terms.beneficiary, to_community);
+        money::pay(&env, &terms.token, &terms.payer, to_payer);
+        Settled { id, status, to_community, to_payer, to_reporter }.publish(&env);
+        Ok(status)
+    }
+
+    /// Lets an agreement use pictures signed with a key that no certificate proves. Both sides must
+    /// sign, so neither the payer nor the administrator of the reader can impose a key.
+    pub fn accept_key(env: Env, id: u32, key: BytesN<32>) -> Result<(), AgreementError> {
+        keep_alive(&env);
+        let mut agreement = load(&env, id)?;
+        agreement.terms.payer.require_auth();
+        agreement.terms.beneficiary.require_auth();
+        if !agreement.accepted_keys.contains(&key) {
+            agreement.accepted_keys.push_back(key.clone());
+            save(&env, id, &agreement);
+            KeyAccepted { id, key }.publish(&env);
+        }
+        Ok(())
+    }
+
+    /// Sends the money that waits for `owner`, after a payment that it could not receive.
+    pub fn withdraw(env: Env, token: Address, owner: Address) -> Result<i128, AgreementError> {
+        keep_alive(&env);
+        money::withdraw(&env, &token, &owner).ok_or(AgreementError::NothingToWithdraw)
+    }
+
+    /// Keeps an agreement readable for 180 more days. Open to anyone, for long agreements.
+    pub fn keep_alive(env: Env, id: u32) -> Result<(), AgreementError> {
+        keep_alive(&env);
+        load(&env, id).map(|_| keep_entry_alive(&env, &Storage::Agreement(id)))
+    }
+
+    pub fn agreement(env: Env, id: u32) -> Option<Agreement> {
+        env.storage().persistent().get(&Storage::Agreement(id))
+    }
+
+    /// When the agreement can be settled if nothing new happens, in Unix time.
+    pub fn takes_effect(env: Env, id: u32) -> Result<u64, AgreementError> {
+        load(&env, id).map(|agreement| takes_effect(&agreement))
+    }
+
+    /// Number of agreements. They are numbered from zero.
+    pub fn count(env: Env) -> u32 {
+        env.storage().instance().get(&Storage::Count).unwrap()
+    }
+
+    pub fn credit(env: Env, token: Address, owner: Address) -> i128 {
+        money::credit(&env, &token, &owner)
+    }
+
+    /// Pixels of a parcel that can never be a reference again: one bit per pixel.
+    pub fn lost(env: Env, parcel: Parcel) -> Bytes {
+        land::lost(&env, &parcel).write(&env)
+    }
+
+    pub fn config(env: Env) -> Config {
+        config(&env)
+    }
+}
+
+fn check(terms: &Terms, config: &Config) -> Result<(), AgreementError> {
+    let number = |day| date::days(day).ok_or(AgreementError::InvalidTerms);
+    let (first, last) = (number(terms.first_day)?, number(terms.last_day)?);
+    let valid = terms.parcel.area().check().is_ok()
+        && first <= last
+        && last - first <= MAX_PERIOD_DAYS
+        && terms.amount > 0
+        && terms.bounty >= 0
+        && terms.amount.checked_add(terms.bounty).is_some()
+        && terms.amount.checked_mul(MAX_ADVANCE_BPS as i128).is_some()
+        && terms.advance_bps <= MAX_ADVANCE_BPS
+        && (config.shortest_answer_time..=MAX_TIME).contains(&terms.answer_time)
+        && (config.shortest_answer_time..=MAX_TIME).contains(&terms.search_time)
+        && terms.payer != terms.beneficiary;
+    valid.then_some(()).ok_or(AgreementError::InvalidTerms)
+}
+
+fn advance(terms: &Terms) -> i128 {
+    terms.amount * terms.advance_bps as i128 / 10_000
+}
+
+/// Asks the reader what a picture shows. Its refusals keep their own names.
+fn observe(
+    env: &Env,
+    evidence: &Evidence,
+    parcel: &Parcel,
+) -> Result<Observation, AgreementError> {
+    match ReaderClient::new(env, &config(env).reader).try_observe(evidence, parcel) {
+        Ok(Ok(seen)) => Ok(seen),
+        Err(Ok(refusal)) => panic_with_error!(env, refusal),
+        Err(Err(InvokeError::Contract(code))) => {
+            panic_with_error!(env, soroban_sdk::Error::from_contract_error(code))
+        }
+        _ => Err(AgreementError::ReaderFailed),
+    }
+}
+
+/// When the current status becomes final: from then on, pictures are refused and money moves.
+fn takes_effect(agreement: &Agreement) -> u64 {
+    let terms = &agreement.terms;
+    // A period in the past is allowed: it starts to count when the agreement is created.
+    let period_end = end_of(terms.last_day).max(agreement.created_at);
+    match agreement.status {
+        Status::Waiting => period_end + terms.search_time,
+        // Not before the end of the period: the forest must stand until then.
+        Status::Standing => agreement.deadline.max(period_end + terms.answer_time),
+        _ => agreement.deadline,
+    }
+}
+
+/// During an alert, the day of the picture that opened it.
+fn open_loss(agreement: &Agreement) -> Option<u32> {
+    let last = agreement.verdicts.last().filter(|_| agreement.status == Status::Alert);
+    last.map(|loss| loss.acquired_on)
+}
+
+/// Whether a picture of the forest shows that a loss seen some days earlier was a false alarm.
+fn answers(standing_day: u32, loss_day: u32) -> bool {
+    match (date::days(standing_day), date::days(loss_day)) {
+        (Some(standing), Some(loss)) => standing > loss && standing - loss <= ANSWER_DAYS,
+        _ => false,
+    }
+}
+
+fn days(count: u32) -> u64 {
+    count as u64 * DAY_SECONDS
+}
+
+/// Last second of a day, in Unix time. Days are checked before they are stored.
+fn end_of(day: u32) -> u64 {
+    days(date::days(day).unwrap_or(0) + 1)
+}
+
+fn config(env: &Env) -> Config {
+    env.storage().instance().get(&Storage::Config).unwrap()
+}
+
+fn load(env: &Env, id: u32) -> Result<Agreement, AgreementError> {
+    let entry = Storage::Agreement(id);
+    env.storage().persistent().get(&entry).ok_or(AgreementError::UnknownAgreement)
+}
+
+fn save(env: &Env, id: u32, agreement: &Agreement) {
+    let entry = Storage::Agreement(id);
+    env.storage().persistent().set(&entry, agreement);
+    keep_entry_alive(env, &entry);
+}
+
+/// Keeps the settings of the contract readable. Its code is paid for by a separate command.
+fn keep_alive(env: &Env) {
+    let contract = env.current_contract_address();
+    env.deployer().extend_ttl_for_contract_instance(contract, 30 * DAY, 90 * DAY);
+}
+
+fn keep_entry_alive(env: &Env, entry: &Storage) {
+    let longest = env.storage().max_ttl();
+    env.storage().persistent().extend_ttl(entry, longest / 2, longest);
+}

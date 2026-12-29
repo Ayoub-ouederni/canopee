@@ -1,9 +1,27 @@
 {
   "tile": "20LKP",
   "areas": [
-    { "name": "north", "column": 1584, "row": 1168, "width": 128, "height": 128 },
-    { "name": "south", "column": 1115, "row": 1550, "width": 128, "height": 128 },
-    { "name": "field", "column": 881, "row": 1319, "width": 128, "height": 128 }
+    {
+      "name": "north",
+      "column": 1584,
+      "row": 1168,
+      "width": 128,
+      "height": 128
+    },
+    {
+      "name": "south",
+      "column": 1115,
+      "row": 1550,
+      "width": 128,
+      "height": 128
+    },
+    {
+      "name": "field",
+      "column": 881,
+      "row": 1319,
+      "width": 128,
+      "height": 128
+    }
   ],
   "images": [
     "S2A_MSIL2A_20190807T143751_N0500_R096_T20LKP_20230702T001236",
@@ -15,5 +33,75 @@
     "S2A_MSIL2A_20260822T143821_N0512_R096_T20LKP_20260823T020511",
     "S2B_MSIL2A_20260904T143739_N0512_R096_T20LKP_20260904T181301",
     "S2B_MSIL2A_20261004T143739_N0513_R096_T20LKP_20261004T181302"
+  ],
+  "parcels": [
+    {
+      "id": "standing",
+      "area": "north",
+      "column": 1647,
+      "row": 1224,
+      "width": 9,
+      "height": 9,
+      "references": [
+        "20190807",
+        "20201010",
+        "20210717"
+      ],
+      "period": [
+        20260101,
+        20260930
+      ]
+    },
+    {
+      "id": "lost",
+      "area": "north",
+      "column": 1644,
+      "row": 1245,
+      "width": 9,
+      "height": 9,
+      "references": [
+        "20190807",
+        "20201010",
+        "20210717"
+      ],
+      "period": [
+        20260101,
+        20260930
+      ]
+    },
+    {
+      "id": "cut",
+      "area": "south",
+      "column": 1179,
+      "row": 1614,
+      "width": 9,
+      "height": 9,
+      "references": [
+        "20190807",
+        "20210717",
+        "20230722"
+      ],
+      "period": [
+        20250901,
+        20260831
+      ]
+    },
+    {
+      "id": "field",
+      "area": "field",
+      "column": 945,
+      "row": 1383,
+      "width": 9,
+      "height": 9,
+      "references": [
+        "20190807",
+        "20210717",
+        "20240716"
+      ],
+      "period": [
+        20260101,
+        20260930
+      ]
+    }
   ]
 }
