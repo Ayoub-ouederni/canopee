@@ -13,17 +13,20 @@ const RADAR = [
   {
     id: "now",
     title: "Three passes",
-    text: "The mean of three passes, from January to March 2026. The standing forest is bright, the cleared land is dark.",
+    date: "January to March 2026",
+    text: "The mean of three passes. The standing forest is bright, the cleared land is dark.",
   },
   {
     id: "before",
     title: "Same season, before",
-    text: "The mean of six passes of the same months, in 2023, 2024 and 2025. The land on the right was still a forest.",
+    date: "early 2023, 2024 and 2025",
+    text: "The mean of six passes. The land on the right was still a forest.",
   },
   {
     id: "single",
     title: "One pass alone",
-    text: "16 January 2026, one day before the photo. A single pass is grainy like sand, so the contract never decides on one.",
+    date: "16 January 2026",
+    text: "One day before the photo. A single pass is grainy like sand, so the contract never decides on one.",
   },
 ];
 
@@ -84,6 +87,8 @@ export function Rain({ world }: { world: World }) {
           <figure>
             <Scene world={world} image={`radar-${image.id}`} />
             <figcaption>
+              <b>Radar, {image.date}</b>
+              {image.text}
               <span className="places" role="group" aria-label="Radar images">
                 {RADAR.map((other) => (
                   <button
@@ -95,7 +100,6 @@ export function Rain({ world }: { world: World }) {
                   </button>
                 ))}
               </span>
-              {image.text}
             </figcaption>
           </figure>
         </div>

@@ -1,10 +1,12 @@
 # Design
 
-Two contracts. The **reader** says what a satellite saw, holds no money and decides nothing. The **agreement** holds the money, asks the reader, and applies fixed rules. A third one is a play-money dollar for the demo.
+Three contracts. Two **readers** say what the satellites saw, one for photos and one for radar. They hold no money and decide nothing. The **agreement** holds the money, asks the readers, and applies fixed rules. A fourth one is a play-money dollar for the demo.
+
+People first bring an image to a reader, which remembers what it shows of a parcel for some weeks. Then they give its name to the agreement. So nobody has to put the proof of several images in one transaction, and anyone can do the reading for someone else.
 
 ## From a signature to a pixel
 
-The caller sends an `Evidence`: the name of an image, the receipt that Copernicus signed, and some 1 KiB pieces of three files (land classes at 20 m, bands B8A and B12 at 60 m). The caller is never trusted. In this order, the reader checks:
+The caller sends some 1 KiB pieces of the files of an image, and the receipt that Copernicus signed. The caller is never trusted. In this order, the photo reader checks:
 
 | Check | Refusal |
 |---|---|
@@ -14,75 +16,101 @@ The caller sends an `Evidence`: the name of an image, the receipt that Copernicu
 | The image shows the tile of the parcel | `ParcelElsewhere` |
 | The signing key is known and active, and the image is not younger than the key allows | `UnknownKey`, `KeyNotActive`, `KeyExpired` |
 | The RSA signature covers the receipt, byte for byte | `ReceiptModified` |
-| The receipt lists the three files of that very image, at the given places | `WrongFile` |
+| The receipt lists the files of that very image, at the given places | `WrongFile` |
 | The pieces lead to the BLAKE3 hash in the receipt | `MalformedProof`, `ImageModified` |
 | The image header is the one of Sentinel-2 files | `UnsupportedImage` |
 | The given positions are the image tiles that contain the parcel | `WrongImageTile` |
 | Every byte that the decoder reads is in the checked pieces | `MissingPiece` |
 
-Then it decodes the pieces. The JPEG 2000 decoder only handles what Sentinel-2 uses (reversible 5/3 wavelet, one layer), and only the code blocks that the parcel needs.
+Then it decodes them. The JPEG 2000 decoder only handles what Sentinel-2 uses (reversible 5/3 wavelet, one layer), and only the code blocks that the parcel needs. A checked receipt is remembered, so later calls can leave it out. If a caller does send one, it is always checked again.
 
-A checked receipt is remembered by image *and* by key, so later calls can leave it out. If a caller does send a receipt, it is always checked again.
+Why `ParcelOnEdge`? A parcel on the corner of four tiles needs four times the pieces. Worse, an old photo could fit in a transaction and a new one not, since the tiles grew from 192 to 256 pixels in September 2026: the money would have been locked for a parcel that nobody could show.
 
-Why `ParcelOnEdge`? A parcel on the corner of four tiles needs four times the pieces, and did not fit in a transaction. Worse, an old picture could fit and a new one not, since the tiles grew from 192 to 256 pixels in September 2026: the money would have been locked for a parcel that nobody could show. So the contract refuses these places at once, in both formats.
+### The radar
+
+A radar image is an uncompressed TIFF file of 870 MB, along the orbit of the satellite. The radar reader makes the same checks, and then more work than the photo reader:
+
+- **Where is the parcel?** The file only gives the latitude and longitude of one point every 10 to 20 km. The contract computes the position of each echo on the grid of the photos, right to about 20 m on flat land, with whole numbers only: a contract has no floating point.
+- **How strong is the echo?** The setting of each satellite is in another signed file. Without it, two satellites differ by up to 1 dB, more than the change that we look for. On twelve readings, the levels are those that GDAL and the usual formulas give, to 0.005 dB.
+- **Many lines, one result.** The lines that show a large parcel do not fit in one transaction. The contract adds them up over several ones, from the top to the bottom. What they give in the end only depends on the image, not on who brings the lines.
+
+`change` then compares three passes with six references. It refuses images that are too close to each other, from another season, from another orbit, or from fewer than three years.
+
+Copernicus only gives this file to people who have an account. But the public copy of Microsoft holds the same values, packed in another way: the tools put the original file together again, byte for byte. We know that it is right because its BLAKE3 hash is the signed one.
 
 ### Whose key?
 
 Copernicus changes its key every year. There are two ways to add one:
 
-1. `add_certificate`, open to anyone. The certificate must name `trace.dataspace.copernicus.eu`, and one of the two pinned authorities must have issued it, directly or through one intermediate: GeoTrust, which certifies all the receipts so far, or the root that Let's Encrypt uses today (ISRG Root YR), which certifies the website of the same service. The key is *certified*. A newer certificate for a known key makes it valid for longer: the website of Copernicus kept one key through three certificates in 2026.
+1. `add_certificate`, open to anyone. The certificate must name `trace.dataspace.copernicus.eu`, and one of the two pinned authorities must have issued it, directly or through one intermediate: GeoTrust, which certifies all the receipts so far, or the root that Let's Encrypt uses today (ISRG Root YR), which certifies the website of the same service. The key is *certified*.
 2. `propose_key`, for the administrator only, after a public delay of 14 days. The key is marked *not certified*. This exists because Copernicus could move to a third authority.
 
-A key that is not certified can never serve for reference pictures. It only counts in an agreement if the payer **and** the community both sign `accept_key`, and it never writes in the memory of lost forests.
+A key that is not certified never serves for reference photos. It only counts in an agreement if the payer **and** the community both sign `accept_key`, and it never writes in the memory of lost forests. So the administrator cannot change the result of an agreement alone.
 
-So the administrator cannot change the result of an agreement alone.
+## The rule for a pixel
 
-## What the agreement does
+**On a photo.** The index of a pixel is `(B8A − B12) / (B8A + B12)`, from −1 to 1. A 60 m pixel is clear only if its nine 20 m pixels are. The references are at least three photos of different years. A pixel counts if it is clear and above 0.45 on all of them, and its usual index is their mean. Later:
+
+- its index fell by at most 0.10: it still stands;
+- it fell by at least 0.30: it is gone;
+- in between, or under a cloud: nobody can say.
+
+Our first version used one limit for all the forests. Comparing each pixel with its own past misses fewer cuts, and does not take a naturally pale forest for a lost one.
+
+**On the radar.** The mean of three passes is compared with the mean of six references of the same season. If the mean square of the change of the forest pixels, both polarisations added, is at most 0.8 dB², the whole parcel stands. Above it, the radar says nothing.
+
+**At the start**, 90 % of each parcel must be forest on the references, or `create` refuses: `NotAForest`. The latest reference is at most 400 days older than the period, so nobody can lock money for a forest that is already cut.
+
+## The rule for the money
+
+Each parcel has its own state, and each pixel its own share.
+
+1. **A loss** is a pixel that is gone on a photo of the period. It is forgotten if a photo of the next 30 days shows it standing. If the radar shows the parcel standing in these 30 days, it is forgotten too, unless another photo of the next 60 days shows it gone again. The radar judges the whole parcel, so a second photo has the last word on one pixel.
+2. **A pixel is kept** if it is not lost, and if a photo or the radar showed it standing in the last 90 days of the period or in the 30 days after.
+3. **The others are unseen.** They are not paid, and nobody gets a bounty for them.
+
+The community gets the share of the kept pixels, the reporters the share of the bounty for the pixels that they proved first, and the payer all the rest.
 
 ```
-                 clear picture, forest                    time to answer is over
-   Waiting ───────────────────────────────► Standing ───────────────────────────► Paid
-      │  \                                   │     ▲
-      │   \ clear picture, no forest         │     │ clear picture with the forest,
-      │    \                                 ▼     │ taken at most 30 days after the loss
-      │     └─────────────────────────────► Alert ─┘
-      │                                      │
-      │ nobody brought a clear picture       │ nobody answered in time
-      ▼                                      ▼
-   Refunded                                 Lost
+ first day              last day    + 35 days     + answer time
+     │   the period        │            │               │
+     ├─────────────────────┤            │               │
+     │   photos can show a loss         │               │
+     ├──────────────────────────────────┤               │
+     │   photos and radar can show that the forest stands
+     ├──────────────────────────────────────────────────┤
+                                        │               │
+                     a parcel entirely kept is paid     the others are paid
 ```
 
-`settle` is open to anyone, and so is `submit`: the picture speaks, not its sender.
+The days are known from the start. The 35 days are the 30 days of photos that can answer a loss, and 5 days for Copernicus to publish them. With radar, the last delay is at least 95 days, because three passes take two months. `settle` is open to anyone, and so are `submit` and `submit_radar`: the image speaks, not its sender. The order in which people bring the images changes nothing.
 
-**References.** `record` reads old pictures and stores what they show. `create` needs three of them, from three different years, all older than the period. A pixel counts only if it is clear and forest on all of them. If less than 90 % of the parcel remains, the land is `NotAForest`.
+**Season.** Many forests lose their leaves, and then look like bare land. Unless the agreement says `evergreen`, a loss only counts at most 30 days from the date of a reference, whatever the year. The period must end in such a season too, or `create` refuses: nobody can wait for the leaves to fall, cut the trees, and be paid.
 
-**Decision.** With `n` reference pixels in the parcel: at least 90 % of `n` must be clear, and the hidden ones must not be able to change the answer. Otherwise `NoDecision`. The forest stands if at least 70 % of `n` are still forest.
+**Payments.** The payer locks the amount and the bounty. Up to half of the amount can be paid at once, and is never taken back. If a receiver cannot take a payment, for example without a trustline, the money waits for it in the contract (`credit`, `withdraw`), so nobody can block an agreement. The bounty must be smaller than what the community still expects: nobody should earn more by proving a loss than by keeping the forest.
 
-**Season.** Many forests lose their leaves, and then read like bare land. So the references also tell *when* to look: a picture without the forest only counts at most 30 days from the date of one of them, whatever the year. At another time it is refused, `OutOfSeason`. A picture with the forest counts all year long. So the fund chooses the seasons when it chooses the references: a forest that is green all year can have references from all seasons, and more than three of them. The last day of the period must be in such a season too, or `create` refuses, `EndsOutOfSeason`. So a forest that is cut in winter can still be shown before the end: nobody can wait for the leaves to fall, cut the trees, and be paid.
+**Memory of the land.** Lost pixels are stored with the day of the loss, in squares of 64 × 64 pixels, for everyone. References older than the loss do not count for them any more. Three photos of different years that all come after it do: then the land passes the same test as any other land.
 
-**Time.** A standing forest is paid after the end of the period and after `answer_time`, never before: the forest has to stand until the end. An alert also lasts until 35 days after the loss: 30 days of pictures that can answer it, and 5 days for Copernicus to publish them.
+Someone could mark the forest of someone else on purpose, by locking their own money for a single day of haze. So a mark warns but never forbids. A certified photo taken 1 to 30 days after the loss erases it (`restore`, open to anyone, however long ago). And the payer of a new agreement can accept the marks with `despite_losses`: it is their money.
 
-The answer to an alert may be younger than the period. Without this, haze on the last days of a period would decide alone.
-
-**Money.** The payer locks the amount and a bounty. Up to half can be paid at once, and is never taken back. If the forest stands, the community gets the rest and the payer gets the bounty back. If it is lost, the payer gets the rest and the bounty goes to the person who opened the alert. If a receiver cannot take a payment, for example without a trustline, the money waits for it in the contract (`credit`, `withdraw`), so nobody can block an agreement. The bounty must be smaller than what the community would lose: nobody should earn more by proving a loss than by keeping the forest.
-
-**Lost pixels.** After `Lost`, the cleared pixels are stored with the day of the loss, in squares of 16 × 16. Pictures older than the loss cannot be references for them any more, even in a parcel that is shifted by one pixel. Three pictures of different years that all come *after* the loss can: then the land passes the same test as any other land. The record itself can be wrong, for the same reason as any picture. So `restore` lets anyone show a certified picture taken 1 to 30 days after the loss: the pixels where it shows forest are cleared of the record, whoever made it and however long ago.
+**Another reader.** If Copernicus changes its files in the middle of an agreement, both sides can sign `accept_readers` and name other contracts. What was already shown stays. Such an agreement does not write in the memory of the land any more: two people can accept anything for their own money, not for everyone.
 
 ### Choices that may surprise
 
-- **Why not close after two bad pictures?** That was our first plan. On real data, 16 of the 76 parcels that had two of them were in fact standing: see [measurements.md](measurements.md). So a second bad picture changes nothing, and the community always has its full time to answer.
-- **Why does a loss have a season?** Without it, anyone could lock their own money for a week of March on a beech forest, show the bare trees, get the money back, and leave this forest marked as lost. A review of this project did exactly that on the test network. The season makes this much harder, but not impossible: see below.
+- **Why does the radar never take money away?** We measured it. When it could accuse, more standing parcels lost everything (1.7 % instead of 1.2 %), and cut ones were paid less than what really remained (6 % instead of 31 %).
+- **Why not close after two bad photos?** On real data, 16 of the 76 parcels that had two of them were in fact standing. So a second bad photo changes nothing, and the community always has its full time to answer.
 - **Why is the identifier a hash?** With a shared counter, two people who create an agreement in the same ledger make each other's transaction fail.
-- **Why does the storage of the code need a separate command?** Extending 85 KB for months costs more than 100 XLM. No caller should pay that by surprise: `npm run extend` does it.
+- **Why ten reporters?** Someone could prove one more pixel every day under a new name, until the payments do not fit in a transaction any more. So the ten who proved the most in a parcel share its bounty. For the same reason, a square of the memory keeps the last twenty losses apart and puts older ones together. A test plays this attack: the money still moves, with a third of the instructions that the network allows.
+- **Why does the storage of the code need a separate command?** Extending it for months costs more than 100 XLM. No caller should pay that by surprise: `npm run extend` does it.
 
 ## What remains to trust
 
 - Copernicus, for the images and for its private key.
 - The two pinned certificate authorities, as every browser does.
-- The format of the files. It changed in September 2026, and the contract reads both versions. A third one would be refused, and the money of running agreements would go back to the payer.
-- The rule. It is simple on purpose, and it can be wrong: a plantation passes, an open woodland does not, a long cloudy season can leave a false alarm without an answer, and so can an early autumn, if a reference is from the last green days of a year.
-- The memory of lost forests can be fooled in one case. With a reference from the last green days of an autumn, someone can lock money with an accomplice, show the bare trees of another year up to 30 days later in the season, and mark a forest as lost. They pay the fees and gain nothing, and running agreements do not change. But a new agreement on this land then has to wait for three later pictures of different years.
-- Someone who watches. A loss that nobody shows is paid. The bounty is there for this, pictures are free, and `npm run watch` finds them.
+- The format of the files. It changed in September 2026, and the contract reads both versions. For a third one, the fund and the village have to agree on another reader.
+- The rule. It is simple on purpose, and it can be wrong: a plantation passes, an open woodland does not, a small cut hides in a parcel that only the radar sees.
+- Someone who watches. A loss that nobody shows is paid. The bounty is there for this, images are free, and `npm run watch` finds them.
+- The terms. With a large advance, a village that already lost more than the rest was worth gains nothing by keeping what remains, and could even earn the bounty on it. `npm run agree` proposes 20 %.
 
 ## Tricks for a small budget
 
@@ -91,3 +119,4 @@ A transaction may use 400 million instructions, and a naive decoder needs more. 
 - The network charges a whole block of WebAssembly at its entry, even the branches that are not taken. The inner loops have one small function per case instead of one large `match`.
 - The Montgomery constant of each RSA key is computed once, when the key is added.
 - Only the BLAKE3 branches, wavelet lines and code blocks that touch the parcel are computed.
+- On the radar, only the known points of the file go through the full formula of the map projection. The echoes between them are placed in proportion.

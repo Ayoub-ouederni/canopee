@@ -4,7 +4,9 @@
 # ///
 """Cuts the background pictures of the web page out of the true colour images of Sentinel-2.
 
-They are only there for people: the contract never sees them. Run it with
+They are only there for people: the contract never sees them. The true colour images turn clouds into
+plain white. So when nothing else is visible, the picture comes from the same bands with less light.
+Run it with
 `uv run tools/python/backgrounds.py`. It also writes where each area is on Earth.
 """
 
@@ -14,6 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import numpy as np
 import rasterio
 from PIL import Image
 from pyproj import Transformer
@@ -29,13 +32,21 @@ output = ROOT / "data/backgrounds"
 output.mkdir(exist_ok=True)
 
 
-def true_colour(product):
+def files_of(product):
     zone, band, square = product[39:41], product[41], product[42:44]
     prefix = f"L2/tiles/{zone}/{band}/{square}/{product}.SAFE/GRANULE/"
     query = urllib.parse.urlencode({"prefix": prefix, "maxResults": 500, "fields": "items(name)"})
     with urllib.request.urlopen(f"{LIST}?{query}") as answer:
         names = [item["name"] for item in json.load(answer)["items"]]
-    return "/vsicurl/" + BUCKET + next(name for name in names if name.endswith("_TCI_10m.jp2"))
+    return lambda band: "/vsicurl/" + BUCKET + next(n for n in names if n.endswith(f"_{band}_10m.jp2"))
+
+
+def clouds(file, window):
+    """Red, green and blue between 42 and 86 % of the light of the Sun: the range of these clouds.
+    The page makes every picture 1.5 times lighter, which brings 170 to white."""
+    bands = [rasterio.open(file(band)).read(1, window=window) for band in ("B04", "B03", "B02")]
+    light = (np.stack(bands, -1).astype(float) - 1000) / 10_000
+    return (60 + 110 * np.clip((light - 0.42) / 0.44, 0, 1)).astype("uint8")
 
 
 def areas_of(tile):
@@ -44,10 +55,14 @@ def areas_of(tile):
 
 def cut(product):
     day = product[11:19]
-    with rasterio.open(true_colour(product)) as image:
+    file = files_of(product)
+    with rasterio.open(file("TCI")) as image:
         for area in areas_of(product[39:44]):
             x, y, width, height = (area[key] * FINE for key in ("column", "row", "width", "height"))
-            pixels = image.read(window=Window(x, y, width, height)).transpose(1, 2, 0)
+            window = Window(x, y, width, height)
+            pixels = image.read(window=window).transpose(1, 2, 0)
+            if (pixels == 255).mean() > 0.9:
+                pixels = clouds(file, window)
             target = output / f"{area['name']}-{day}.jpg"
             Image.fromarray(pixels).save(target, quality=88, optimize=True)
         print(day, "done", flush=True)

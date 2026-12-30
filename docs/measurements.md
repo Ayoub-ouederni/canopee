@@ -2,20 +2,89 @@
 
 Made in December 2026. Each number has a command that finds it again.
 
-## The decoder gives the pixels of OpenJPEG
+## The contracts read the same values as the usual software
 
 `cargo test --release -p canopee-core --test openjpeg -- --nocapture`
 
-| Images | Tiles | Random windows | Differences |
+| Photos | Tiles | Random windows | Differences with OpenJPEG |
 |---|---|---|---|
 | The complete image of the repository: 3 files | 281 | 1,200 | 0 |
 | 33 images of six places from 2019 to 2026, in both file formats: 99 files | 9,081 | 39,600 | 0 |
 
-The second line needs the complete images: see `tools/python/openjpeg_digests.py`. One of them lies on the edge of what the satellite saw. There, OpenJPEG cuts values off at 0 and at the highest one, and so does the contract.
+The second line needs the complete images: see `tools/python/openjpeg_digests.py`.
+
+For the radar, `tools/python/radar_check.py` reads the original files with GDAL and applies the usual formulas. On twelve readings of the network, the largest difference for a pixel is 0.005 dB, the rounding of the contract.
+
+## Does the rule agree with the official maps?
+
+`npm run study -- 22MDB` (about ten minutes the first time, then in seconds; needs [uv](https://docs.astral.sh/uv/))
+
+**The truth.** Brazil publishes two maps of its clearings: PRODES, drawn by people once a year, and DETER, its daily alerts. We cut the land into parcels of 29 hectares that were forest on three photos from before 2022, and followed them from 2022 to 2026 with one photo and one radar image per month. A parcel is *standing* if no map ever marked a clearing on it or next to it, and *cut* if at least 40 % of it was.
+
+**The protocol.** We chose the limits on half of the squares of Rondônia (20LKQ, 20MRT), wrote them down, then looked at the other half and at a new region, Pará (21MYS). There the radar failed: it called 19 % of the standing parcels lost in the drought of the end of the year, because we compared them with images of another season. We changed that one point, wrote the rule down again, and opened two more regions, once.
+
+**The two last regions.** 19LFK is in Acre, 22MDB in the east of Pará.
+
+| | 19LFK | 22MDB |
+|---|---|---|
+| Parcels: standing / cut | 567 / 20 | 464 / 31 |
+| Looks | 13,693 | 17,124 |
+| Standing: the photo alone decides | 23 % | 13 % |
+| Standing: photo, or radar when it is blind | 72 % | 69 % |
+| Standing, photo blind: the radar decides / is wrong | 63 % / 0.1 % | 64 % / 0.4 % |
+| Cut, photo blind: the radar decides / calls it standing | 59 % / 0 of 16 | 97 % / 0 of 71 |
+
+"Wrong" here means that the radar found a change above 2 dB² in a standing forest. The contract does not use this second limit: above 0.8, it says nothing.
+
+**Whole agreements**, of one year each, played with the rules of the contract:
+
+| Mean share of the money that is paid | 19LFK | 22MDB |
+|---|---|---|
+| Standing, photos alone → with the radar | 92.0 → 97.7 % | 68.5 → 90.9 % |
+| Standing parcels that get nothing, photos alone → with the radar | 1.1 → 0.2 % | 4.2 → 1.2 % |
+| Cut: what remains, on the maps | 27 % | 31 % |
+| Cut, someone brings the losses | 42 % | 28 % |
+| Cut, nobody watches | 53 % | 38 % |
+| The same three lines for a radar that could also accuse: standing / cut and watched | 97.4 % / 27 % | 90.6 % / 6 % |
+
+What to keep in mind: there are few cut parcels in these regions, the maps are our only truth, and the real satellites pass five times more often than in this study.
+
+**One photo misses a lot.** On a single photo of the dry season, between 11 and 54 % of the land that was cut in patches of more than 6 hectares looks gone, and between 10 and 51 % still looks like forest, depending on the region and the year. Cuts of up to three years are counted here, and a pasture turns green again: the worst numbers are those of the oldest references. In the quiet forest around, less than 0.1 % looks gone. So the rule rarely accuses wrongly, but someone has to look several times a year, and references must be recent. (`npm run study -- 20LKQ --fine …`, column "60 m")
+
+**Who chooses the images?** A village could try all the triplets of radar passes and keep the best one. On 268 cut parcels, this fools the radar for 4 of them, all in one region.
+
+### The watcher
+
+`npm run study -- 22MDB`, last table
+
+`npm run watch` only brings a loss if no later photo disagrees. Share of the standing forest that is wrongly accused, and share of the real cuts that are found:
+
+| | 20LKQ | 20MRT | 21MYS | 22MDB | 19LFK |
+|---|---|---|---|---|---|
+| Any loss at once | 0.93 / 61 % | 0.98 / 49 % | 0.34 / 19 % | 0.84 / 38 % | 0.93 / 37 % |
+| The watcher | 0.01 / 59 % | 0.04 / 48 % | 0.23 / 19 % | 0.40 / 31 % | 0.10 / 28 % |
+
+## Tried and not kept
+
+**Pixels of 20 m.** `npm run study -- 20LKQ --fine 20190623 20210801 20230712 20240716 20250716 20260815`
+
+Sentinel-2 also has its infrared bands at 20 m. They bring almost nothing here: 1 to 3 % more of the cut land is called gone, and the mean error on a cut parcel goes from 14.6 to 14.1 % in 2024, and from 23.9 to 23.2 % in 2025. And the pieces of one band for 29 hectares weigh 48 to 89 KB, instead of 13 or 14: two bands and the map of the clouds do not fit in a transaction of 132 KB.
+
+**The savanna.** `npm run study -- 23MLN`
+
+Photos cannot follow it: a standing savanna has a median index of 0.16, an old field 0.06, and between 28 and 45 % of the cut pixels go unnoticed. We hoped that the radar could do it alone. With the same limit as in the forests:
+
+| Maranhão, 23MLN | Looks | Median change | Below the limit | Agreements paid |
+|---|---|---|---|---|
+| Standing savanna | 16,708 | 0.90 dB² | 38 % | 60 % |
+| Old field (17 parcels) | 425 | 3.41 | 4 % | 12 % |
+| Cut savanna | 909 | 5.83 | 3 % | 10 % |
+
+Four honest villages out of ten would get nothing. A limit of 1.2 pays 85 % of the standing ones, but also 31 % of the cut ones. So the contract refuses the savanna: `NotAForest`.
 
 ## The parcels of the demo
 
-Tile 20LKP, Rondônia, Brazil. 9 × 9 pixels of 60 m: 29 hectares. Share of forest that the contract reads / share of vegetation on the land map that comes with the picture, in percent.
+Rondônia, Brazil, tile 20LKP. 9 × 9 pixels of 60 m: 29 hectares. Pixels above 0.45 in the contract / share of vegetation on the land map that comes with the photo, in percent.
 
 `npm test`, `cargo test --release -p canopee-reader --test reader`, or the page
 
@@ -27,9 +96,9 @@ Tile 20LKP, Rondônia, Brazil. 9 × 9 pixels of 60 m: 29 hectares. Share of fore
 | Hazy (1612, 1174) | 100 / 100 | 100 / 100 | 100 / 100 | 100 / 100 | 100 / 100 | 100 / 100 | 40 / 99 | 100 / 100 | 100 / 100 | 100 / 100 |
 | Farm field (945, 1383) | 11 / 15 | 14 / 98 | 14 / 64 | 9 / 15 | 100 / 100 | 2 / 10 | 7 / 11 | 11 / 69 | 11 / 100 | 11 / 99 |
 
-The eleventh picture, of 4 October 2026, has clouds over most of these parcels. The page uses it to show that clouds decide nothing.
+The field shows why one reference is not enough. The cleared parcel shows why the vegetation class of that map cannot replace the infrared bands: a pasture is vegetation too. The hazy one shows why a loss can be answered.
 
-The field shows why one reference picture is not enough. The cleared parcel shows why the vegetation class of that map cannot replace the infrared bands: a pasture is vegetation too. The hazy one shows why a loss can be answered.
+The two parcels of the rainy season are in the east of Pará, tile 22MDB. From December 2025 to April 2026, the best of 37 passes shows 21 of the 81 pixels of the first one. On the radar, from January to March 2026, its change is 0.71 dB², and 13.13 for the second one, cut in 2025. The limit is 0.80.
 
 ## Does the rule work elsewhere?
 
@@ -37,7 +106,7 @@ The field shows why one reference picture is not enough. The cleared parcel show
 
 Parcels of 9 × 9 pixels, read by the deployed contract on the test network in December 2026.
 
-| Place | Latitude, longitude | Day | Forest that the contract sees |
+| Place | Latitude, longitude | Day | Pixels that the contract takes for forest |
 |---|---|---|---|
 | Ituri, DR Congo | 1.42, 28.58 | 15 Dec 2026 | 100 % |
 | Manu, Peru | −11.86, −71.72 | 4 Nov 2026 | 100 % |
@@ -51,45 +120,30 @@ Parcels of 9 × 9 pixels, read by the deployed contract on the test network in D
 | Languedoc, France: dry woods and scrub | 43.36, 2.18 | 19 Aug 2026 | 35 %: refused as a reference |
 | Open woodland, Zambia, end of the dry season | −12.6, 28 | 18 Oct 2026 | 0 %: refused as a reference |
 
-So the rule knows dense forests in leaf. Where trees are sparse or dry, the contract refuses to open an agreement (`NotAForest`): nobody loses money on such a forest, but nobody can use Canopée for it either. These are a few parcels, not a statistical test.
+So the rule knows dense forests in leaf. Where trees are sparse or dry, the contract refuses to open an agreement: nobody loses money on such a forest, but nobody can use Canopée for it either. These are a few parcels, not a statistical test.
 
-## How often is one picture wrong?
+## What it costs
 
-`npm run study` (downloads about 150 MB into `cache/`, needs [uv](https://docs.astral.sh/uv/))
+`cargo test --release -p canopee-reader -p canopee-radar -p canopee-agreement --test costs -- --nocapture`
 
-We cut the tile into parcels of 29 hectares and kept the 22,763 that were forest on the pictures of 7 August 2019, 7 July 2021 and 22 July 2023. Then we applied the rules of the contract to twelve pictures from July to October 2026. Losses only count until 6 September, 30 days after the date of the first reference. There is no ground truth, so we call a loss *false* when a clear picture of the next 30 days shows the forest. This finds some false alarms, not all: when no clear picture follows, we cannot know, and in real life nobody could answer either.
+Measured on the compiled contracts, with the limits of the network: 400 million instructions, 132,096 bytes for a transaction, 200 entries written, 132,096 bytes written.
 
-| If the contract closed after | Parcels that lose their money | Of which standing |
-|---|---|---|
-| one bad picture | 431 | 354 |
-| two bad pictures | 76 | 16 |
-
-The worst day is 16 July 2026: under thin haze, 306 parcels look lost and 293 of them are not. This is why a loss can always be answered.
-
-The same study fixed the cloud rule. A 60 m pixel is clear only if its nine 20 m pixels are. With five out of nine, 631 standing parcels were hit instead of 354 (`npm run study -- --parts 5`).
-
-## Cost
-
-`cargo test --release --test costs -- --nocapture`
-
-A transaction may use 400 million instructions.
-
-| Action, for 29 hectares | Million instructions |
+| Call | Million instructions |
 |---|---|
-| First use of an image signed with an RSA-2048 key: signature, hashes, pixels | 51 to 57 |
-| The same with an RSA-4096 key (images of 2024 and 2026) | 95 to 108 |
-| The same for images made since 21 September 2026, whose tiles are larger | 175 to 183 |
-| Three references in one transaction, receipts already checked | 112 |
-| Create an agreement | 1 |
-| Bring a picture to an agreement | 98 |
-| Settle | 1 |
-| Add a certificate of Copernicus | 27 to 45, or 111 if another authority stands in between |
+| Read a photo of 9 × 9 pixels, with its receipt | 51–57 for keys of 2,048 bits, 95–108 for keys of 4,096 bits, 175–183 for images since 21 September 2026 |
+| The same, when the receipt is already known | 36–46, or 127 for images since 21 September 2026 |
+| 16 × 16 pixels, receipt known | 49–72, or 148–167 |
+| 24 × 24 pixels, receipt known | 75–113, or 226–240 |
+| Read a radar image, one band, 60 to 70 lines | 39–69, and 78 to 88 KB sent. One step for a side of 9 pixels, two for 16, three for 24 |
+| Accept a new certificate | 27–45, or 111 with an intermediate one |
+| Open an agreement on 1 parcel / on 50 parcels of 24 × 24 | 2 / 141, and 50 KB written |
+| Bring a photo, or the radar, once it was read | 1–3 |
+| Settle 1 parcel of 9 × 9 | 1 |
+| Settle 1 / 5 / 10 parcels of 24 × 24 | 6 / 18 / 33 |
 
-- The largest parcel, 24 × 24 pixels, takes 75 to 113 million once the receipt is checked, and up to 240 on the images made since 21 September 2026.
-- Elsewhere on Earth, the most that we saw on the network for 9 × 9 pixels is 215 million, in Peru.
-- The evidence for one picture of the demo weighs 41 to 71 KB, receipt included. A transaction may weigh 132 KB. When evidence is heavier than 80 KB, the tools send the receipt first, in a transaction of its own.
-- On the test network, a picture costs about 0.1 XLM, and creating an agreement about 0.6 XLM.
-- For the largest parcel (207 hectares), we paid 0.17 XLM for each reference, 0.56 to create the agreement and 0.22 for a picture: about 1.3 XLM for an agreement that ends well.
+**Nobody can block an agreement by filling it.** The worst that we found: a stranger brings a different loss with each account and each day. Bringing one never costs more than 37 million instructions, and settling the parcel afterwards takes 106 million and 17 entries written. Before we put a limit on both lists, it took 263 million and 175 entries, close to the 200 allowed.
+
+On the test network, reading a radar image costs about 0.09 XLM (0.32 the first time), a photo 0.02 to 0.22, opening an agreement 0.9 to 1.2, and settling almost nothing, or 0.36 when a loss is written in the memory of the land.
 
 ## The storage
 
