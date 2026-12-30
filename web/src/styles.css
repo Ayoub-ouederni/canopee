@@ -1710,12 +1710,6 @@ table .shares li {
   font-stretch: 88%;
 }
 
-@media (min-width: 42.01rem) {
-  .fund-page tbody th {
-    min-width: 11.5rem;
-  }
-}
-
 @media (max-width: 62rem) {
   .two {
     grid-template-columns: minmax(0, 1fr);
@@ -1760,6 +1754,34 @@ table .shares li {
 
   .land .reading {
     order: 0;
+  }
+}
+
+@media (max-width: 62rem) {
+  /* Each agreement becomes a small sheet. */
+  thead {
+    display: none;
+  }
+
+  tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 0.8rem;
+    border-bottom: 1px solid var(--hair);
+  }
+
+  th,
+  td {
+    padding: 0.15rem 0;
+    border: 0;
+  }
+
+  td:nth-of-type(2)::before {
+    content: "Paid to the village: ";
+  }
+
+  td:nth-of-type(3)::before {
+    content: "Locked: ";
   }
 }
 
@@ -1831,32 +1853,6 @@ table .shares li {
 
   .changes p {
     grid-column: 1;
-  }
-
-  /* Each agreement becomes a small sheet. */
-  thead {
-    display: none;
-  }
-
-  tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    padding-block: 0.8rem;
-    border-bottom: 1px solid var(--hair);
-  }
-
-  th,
-  td {
-    padding: 0.15rem 0;
-    border: 0;
-  }
-
-  td:nth-of-type(2)::before {
-    content: "Paid to the village: ";
-  }
-
-  td:nth-of-type(3)::before {
-    content: "Locked: ";
   }
 
   .stories button {
