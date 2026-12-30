@@ -1114,24 +1114,92 @@ rect.unseen {
   font-stretch: 84%;
 }
 
-.account {
+.fund-view h4 {
+  margin: 0.8rem 0 0;
+  font-size: 1.06rem;
+}
+
+/* The answers, next to what the satellite saw. */
+.glance {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-  gap: 1.6rem;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 1.6rem 3rem;
 }
 
-.account .timeline {
-  grid-template-columns: minmax(0, 1fr);
+.facts {
+  display: grid;
   align-content: start;
-  gap: 1.1rem;
 }
 
-.account .timeline li {
+.facts div {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 1rem 1.2rem;
+  border-top: 1px solid var(--hair);
+}
+
+.facts div:first-child {
+  border-top-color: var(--ink);
+}
+
+.facts dt {
+  color: var(--soft);
+}
+
+.facts dd {
+  max-width: 36rem;
+  text-wrap: pretty;
+}
+
+.facts b {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: 1.7rem;
+  font-weight: 640;
+  font-stretch: 84%;
+  line-height: 1.12;
+}
+
+.latest {
+  display: grid;
+  align-content: start;
+  gap: 0.7rem;
+}
+
+.answers {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+}
+
+.latest figcaption {
+  font-size: 0.94rem;
+}
+
+.latest figcaption b,
+.before-after figcaption b {
+  font-size: inherit;
+  font-stretch: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+}
+
+.fund-view .timeline {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr));
+  gap: 1.3rem 2rem;
+}
+
+.fund-view .timeline li {
   grid-template-columns: 5.6rem minmax(0, 1fr);
   gap: 1rem;
 }
 
-.account .timeline .thumb {
+.fund-view .timeline h4 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.fund-view .timeline .thumb {
   width: 5.6rem;
 }
 
@@ -1139,16 +1207,16 @@ rect.unseen {
   background: url("echo.svg") center / cover;
 }
 
-.account .sent div {
+.fund-view .sent div {
   padding: 0.15rem 0.45rem;
 }
 
-.account .sent dt {
+.fund-view .sent dt {
   font-size: 0.72rem;
   line-height: 1.2;
 }
 
-.account .sent dd {
+.fund-view .sent dd {
   font-size: 1rem;
 }
 
@@ -1164,9 +1232,26 @@ rect.unseen {
   gap: 1.1rem;
 }
 
-.village-view h3 {
-  font-size: 1.24rem;
-  font-stretch: 88%;
+.village-view figure {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.todo {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.todo dt {
+  font-size: 0.88rem;
+  color: var(--soft);
+}
+
+.todo dd {
+  font-size: 1.12rem;
+  font-weight: 560;
+  line-height: 1.35;
+  text-wrap: pretty;
 }
 
 .languages {
@@ -1191,7 +1276,7 @@ rect.unseen {
   background: var(--forest);
 }
 
-.state h4 {
+.state h3 {
   font-size: 1.7rem;
   font-weight: 640;
   font-stretch: 84%;
@@ -1200,6 +1285,11 @@ rect.unseen {
 
 .state.alert {
   background: var(--lost);
+}
+
+.state.maybe {
+  color: var(--ink);
+  background: var(--ochre);
 }
 
 .state.closed {
@@ -1257,9 +1347,157 @@ rect.unseen {
   gap: 1.4rem;
 }
 
-.fund-page .fund-view {
-  padding-top: 2rem;
-  border-top: 1px solid var(--ink);
+.fund-page .fund-view h3 {
+  font-size: clamp(1.8rem, 2.6vw, 2.4rem);
+  line-height: 1.05;
+}
+
+.fund-page h2 {
+  margin-top: 2.5rem;
+}
+
+/* Report: one page of paper, on the screen too. */
+
+.report-page {
+  display: grid;
+  justify-items: center;
+  gap: 1.4rem;
+  padding-block: 1.4rem 4rem;
+}
+
+.print {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem 1.4rem;
+  width: min(100%, 48rem);
+}
+
+.report {
+  display: grid;
+  gap: 1rem;
+  width: min(100%, 48rem);
+  padding: 2.4rem 2.6rem;
+  background: #fff;
+  font-size: 0.88rem;
+  line-height: 1.42;
+}
+
+.report header {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.report h1 {
+  font-size: 2rem;
+}
+
+.report h2 {
+  margin-bottom: 0.4rem;
+  font-size: 1.06rem;
+  font-stretch: 100%;
+}
+
+.report .verdict {
+  max-width: none;
+  font-size: 1.06rem;
+}
+
+.before-after {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.2rem;
+}
+
+.before-after figure {
+  display: grid;
+  align-content: start;
+  gap: 0.4rem;
+}
+
+.no-photo {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  color: var(--soft);
+}
+
+.report .sums {
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+}
+
+.report .sums dd {
+  font-size: 1.5rem;
+}
+
+.report section:not(.look) {
+  display: block;
+  padding: 0.8rem 0 0;
+}
+
+.report ol {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.report ol a {
+  display: block;
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.report footer {
+  max-width: none;
+  margin: 0;
+  padding: 0.8rem 0 0;
+  font-size: 0.76rem;
+}
+
+@page {
+  size: A4;
+  margin: 12mm 14mm;
+}
+
+@media print {
+  :root {
+    font-size: 15px;
+    background: #fff;
+  }
+
+  .top,
+  .end,
+  .print {
+    display: none;
+  }
+
+  main.report-page {
+    display: block;
+    max-width: none;
+    padding: 0;
+  }
+
+  .report {
+    width: 100%;
+    padding: 0;
+    gap: 0.8rem;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .report li,
+  .report figure {
+    break-inside: avoid;
+  }
+
+  .report .before-after {
+    grid-template-columns: 1fr 1fr;
+    width: 88%;
+  }
+
+  /* A long history takes the place of the pictures. */
+  .report.long .before-after {
+    width: 58%;
+  }
 }
 
 table {
@@ -1463,7 +1701,7 @@ table .shares li {
 }
 
 @media (max-width: 80rem) {
-  .two .account {
+  .two .glance {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1530,7 +1768,7 @@ table .shares li {
 
   /* The whole menu does not fit: it slides under the finger. */
   .top nav {
-    gap: 1.2rem;
+    gap: 0.9rem;
     overflow-x: auto;
     white-space: nowrap;
     scrollbar-width: none;
@@ -1577,7 +1815,7 @@ table .shares li {
 
   .stories,
   .table,
-  .account,
+  .glance,
   .pair,
   .after,
   .changes li,
@@ -1617,6 +1855,10 @@ table .shares li {
 
   .stories button {
     margin: 0 0 -1px !important;
+  }
+
+  .report {
+    padding: 1.2rem 1rem;
   }
 
   .money {

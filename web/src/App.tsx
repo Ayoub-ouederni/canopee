@@ -7,9 +7,11 @@ import { Look } from "./parts/Look";
 import { Method } from "./parts/Method";
 import { Play } from "./parts/Play";
 import { Rain } from "./parts/Rain";
+import { ReportPage } from "./parts/Report";
 import { Village } from "./parts/Village";
 import { subjectsOf, useAgreement, type Subject } from "./lib/following";
 import type { Played } from "./lib/game";
+import { preferred, TEXTS, type Language } from "./lib/languages";
 import { World, type Parcel } from "./lib/world";
 
 /** A parcel of the map, and the demo place that it comes from if nobody moved it. */
@@ -19,16 +21,20 @@ export interface Chosen {
   place?: string;
 }
 
+const SCREENS = ["fund", "village", "report"] as const;
+type Screen = (typeof SCREENS)[number];
+
 /** Which screen the address asks for: `#fund/<agreement>/<contract>`, `#village/…`, or a section. */
 interface Route {
-  screen?: "fund" | "village";
+  screen?: Screen;
   id?: string;
   copy?: string;
 }
 
 function readRoute(): Route {
-  const [screen, id, copy] = location.hash.slice(1).split("/");
-  return screen === "fund" || screen === "village" ? { screen, id, copy } : {};
+  const [name, id, copy] = location.hash.slice(1).split("/");
+  const screen = SCREENS.find((screen) => screen === name);
+  return screen ? { screen, id, copy } : {};
 }
 
 export function App() {
@@ -37,6 +43,7 @@ export function App() {
   const [chosen, setChosen] = useState<Chosen>();
   const [played, setPlayed] = useState<Played>();
   const [route, setRoute] = useState(readRoute);
+  const [language, setLanguage] = useState<Language>(preferred);
   const { screen, id, copy } = route;
 
   useEffect(() => {
@@ -56,7 +63,7 @@ export function App() {
   useLayoutEffect(() => {
     if (screen) window.scrollTo(0, 0);
     else if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  }, [screen, !world]);
+  }, [screen, id, !world]);
 
   const subjects = useMemo(() => (world ? subjectsOf(world, played) : []), [world, played]);
   const subject = useMemo((): Subject | undefined => {
@@ -66,6 +73,10 @@ export function App() {
     const view: Subject["view"] = (day, parcel) => world.view(day, parcel);
     return known ?? { id: id!, copy, title: "This agreement", view };
   }, [world, subjects, id, copy]);
+
+  /** The village reads the whole page in its language. The others are in English. */
+  const texts = TEXTS[screen === "village" ? language : "en"];
+  const to = (screen: Screen) => `#${[screen, id, copy].filter(Boolean).join("/")}`;
 
   const follow = ({ id, contract, ...rest }: Played, screen: "fund" | "village") => {
     setPlayed({ id, contract, ...rest });
@@ -85,13 +96,18 @@ export function App() {
         </a>
         {screen ? (
           <nav aria-label="Screens">
-            <a href={`#${played?.id === id ? "play" : "follow"}`}>Back</a>
-            <a href={location.hash.replace("village", "fund")} aria-current={screen === "fund"}>
-              The fund
+            <a href={`#${played?.id === id ? "play" : "follow"}`}>{texts.back}</a>
+            <a href={to("fund")} aria-current={screen === "fund"}>
+              {texts.fund}
             </a>
-            <a href={location.hash.replace("fund", "village")} aria-current={screen === "village"}>
-              The village
+            <a href={to("village")} aria-current={screen === "village"}>
+              {texts.village}
             </a>
+            {screen !== "village" && (
+              <a href={to("report")} aria-current={screen === "report"}>
+                Donors
+              </a>
+            )}
           </nav>
         ) : (
           <nav aria-label="Sections">
@@ -114,7 +130,7 @@ export function App() {
           <Play world={world} chosen={chosen} onFollow={follow} />
           <Anywhere world={world} onFollow={follow} />
           <Cheats world={world} />
-          <Follow world={world} subjects={subjects} />
+          <Follow world={world} subjects={subjects} language={language} onLanguage={setLanguage} />
           <Method world={world} />
         </main>
       ) : (
@@ -124,27 +140,50 @@ export function App() {
         <FundPage world={world} subjects={subjects} chosen={subject} />
       )}
       {world && subject && screen === "village" && (
-        <VillagePage key={subject.id} world={world} subject={subject} />
+        <VillagePage
+          key={subject.id}
+          world={world}
+          subject={subject}
+          language={language}
+          onLanguage={setLanguage}
+        />
       )}
-      <footer>
-        <p>Contains modified Copernicus Sentinel data 2019–2026.</p>
-        <p>
-          The agreements shown here are invented and replayed on real images, with play money. No
-          fund and no village takes part in this demo.
-        </p>
+      {world && subject && screen === "report" && <ReportPage world={world} subject={subject} />}
+      <footer className="end" lang={screen === "village" ? language : "en"}>
+        <p>{texts.credit}</p>
+        {screen !== "village" && (
+          <p>
+            The agreements shown here are invented and replayed on real images, with play money. No
+            fund and no village takes part in this demo.
+          </p>
+        )}
       </footer>
     </>
   );
 }
 
-function VillagePage({ world, subject }: { world: World; subject: Subject }) {
+interface VillagePageProps {
+  world: World;
+  subject: Subject;
+  language: Language;
+  onLanguage(language: Language): void;
+}
+
+function VillagePage({ world, subject, language, onLanguage }: VillagePageProps) {
   const { agreement, problem, refresh } = useAgreement(world, subject);
   return (
     <main className="village-page">
       {problem && <p className="problem">{problem}</p>}
       {!agreement && !problem && <p role="status">Reading the agreement on the network…</p>}
       {agreement && (
-        <Village world={world} subject={subject} agreement={agreement} onSent={refresh} />
+        <Village
+          world={world}
+          subject={subject}
+          agreement={agreement}
+          language={language}
+          onLanguage={onLanguage}
+          onSent={refresh}
+        />
       )}
     </main>
   );

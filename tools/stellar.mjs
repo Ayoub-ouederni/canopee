@@ -24,7 +24,7 @@ export const echoes = readJson("data/radar/index.json");
 
 /** Contracts of the compiled files in `artifacts/`. */
 export const wasm = Object.fromEntries(
-  ["reader", "radar", "agreement", "test_dollar"].map((name) => [
+  ["reader", "radar", "agreement", "test_dollar", "example"].map((name) => [
     name,
     fs.readFileSync(path.join(root, `artifacts/canopee_${name}.wasm`)),
   ]),
@@ -252,7 +252,8 @@ export function openContracts(deployment, options, keypair) {
     new Contract(wasm[name], { ...options, contractId: deployment[name].address }, keypair, others);
   const [reader, test_dollar] = [open("reader"), open("test_dollar")];
   const radar = open("radar", [reader]);
-  return { reader, radar, test_dollar, agreement: open("agreement", [radar, test_dollar]) };
+  const agreement = open("agreement", [radar, test_dollar]);
+  return { reader, radar, test_dollar, agreement, example: open("example") };
 }
 
 /** A place of the demo, by its name. */

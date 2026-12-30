@@ -1,6 +1,7 @@
 /** Which agreement a screen is about, and what is known of it. */
 import { useCallback, useEffect, useState } from "react";
 import { follow, type Agreement, type Played } from "./game";
+import { openView } from "./scout";
 import type { Parcel, Step, View, World } from "./world";
 import { explain, hectares } from "./words";
 
@@ -10,8 +11,10 @@ export interface Subject {
   /** Address of the contract, if it is a copy made by a visitor. */
   copy?: string;
   title: string;
-  /** What happened, if this page knows the transactions. */
+  /** Everything that happened, if this page knows it all. */
   steps?: Step[];
+  /** What the robot did. Other people may have done more. */
+  sent?: Step[];
   view(day: string, parcel: Parcel): View | undefined;
 }
 
@@ -27,9 +30,10 @@ const TITLES: Record<string, string> = {
 export function subjectsOf(world: World, own?: Played): Subject[] {
   const view = (day: string, parcel: Parcel) => world.view(day, parcel);
   return [
-    ...world.watched.map(({ agreement, place }) => ({
+    ...world.watched.map(({ agreement, place, steps }) => ({
       id: agreement,
       title: `Running now, ${place}`,
+      sent: steps,
       view,
     })),
     ...world.deployment.stories.map(({ agreement, parcels, steps }) => ({
@@ -100,14 +104,85 @@ export function describe(agreement: Agreement): string {
   return `${area} hectares in ${REGIONS[tile] ?? `satellite tile ${tile}`}`;
 }
 
-/** The last photo that the contract saw and that this page can show. */
-export function mapOf({ plots, references }: Agreement, subject: Subject) {
+/** Something that happened. The network alone does not tell the transactions. */
+export type Told = Omit<Step, "transaction"> & { transaction?: string };
+
+/** What happened to an agreement, the oldest first. */
+export function stepsOf({ plots, status }: Agreement, { steps, sent = [] }: Subject): Told[] {
+  if (steps) return steps;
+  const photos = plots.flatMap(({ index: plot, sights }) =>
+    sights.map(({ day, by, gone }) => {
+      // An unknown account that shows no loss may be anyone, the village too.
+      const who = by === "neighbour" && !gone.includes(true) ? undefined : by;
+      return { kind: "photo" as const, plot, day, who };
+    }),
+  );
+  const radar = plots.flatMap(({ index: plot, stood }) =>
+    stood.map((day) => ({ kind: "radar" as const, plot, day })),
+  );
+  const shown = [...photos, ...radar].sort((a, b) => a.day.localeCompare(b.day));
+  const transactionOf = ({ kind, plot, day }: Told) =>
+    sent.find((step) => step.kind === kind && step.plot === plot && step.day === day)?.transaction;
+  const settled = sent.filter(({ kind }) => kind === "settle");
+  return [
+    ...[{ kind: "create" as const }, ...shown].map((step) => ({
+      ...step,
+      transaction: transactionOf(step),
+    })),
+    ...(settled.length === 0 && status === "over" ? [{ kind: "settle" as const }] : settled),
+  ];
+}
+
+/** The latest photo that the contract read, and what it shows. */
+export interface Latest {
+  day: string;
+  view?: View;
+  /** Pixels of the parcels that someone showed that day. Without them, a photo from before. */
+  still?: number;
+  gone?: number;
+}
+
+/** @param isDrawn whether to go back to the latest photo that this page can draw at once */
+export function latestOf(
+  { plots, references }: Agreement,
+  subject: Subject,
+  isDrawn = false,
+): Latest | undefined {
   const { parcel } = plots[0]!;
-  const sights = plots.flatMap(({ sights }) => sights.map(({ day }) => day));
-  const days = [...sights.sort().reverse(), ...references.toReversed()];
+  const sights = plots.flatMap(({ sights }) => sights);
+  const days = [
+    ...sights
+      .map(({ day }) => day)
+      .sort()
+      .reverse(),
+    ...references.toReversed(),
+  ];
   for (const day of days) {
     const view = subject.view(day, parcel);
-    if (view) return { day, view };
+    if (!view && isDrawn) continue;
+    const shown = sights.filter((sight) => sight.day === day);
+    if (shown.length === 0) return { day, view };
+    const count = (what: "still" | "gone") =>
+      shown.reduce((sum, sight) => sum + sight[what].filter(Boolean).length, 0);
+    return { day, view, still: count("still"), gone: count("gone") };
   }
   return undefined;
+}
+
+/** The latest photo. If this page has no picture of it, it opens the one of the public archive. */
+export function useLatest(world: World, subject: Subject, agreement: Agreement) {
+  const latest = latestOf(agreement, subject)!;
+  const { day } = latest;
+  const isMissing = !latest.view;
+  const [opened, setOpened] = useState<{ day: string; view?: View }>();
+  useEffect(() => {
+    if (!isMissing) return;
+    let current = true;
+    const tell = (view?: View) => current && setOpened({ day, view });
+    openView(world, agreement, day).then(tell, () => tell());
+    return () => void (current = false);
+    // The agreement is read again and again, but its land never changes.
+  }, [world, agreement.id, day, isMissing]);
+  const found = opened?.day === day ? opened : undefined;
+  return { ...latest, view: latest.view ?? found?.view, isOpening: isMissing && !found };
 }

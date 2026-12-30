@@ -11,21 +11,46 @@ export const LANGUAGES: { id: Language; name: string }[] = [
 ];
 
 export interface Texts {
+  /** Names of the screens, in the header. */
+  back: string;
+  fund: string;
+  village: string;
   yourForest: string;
   hectares: string;
-  /** What the big block says: a title, then a sentence. */
-  over(kept: string): [string, string];
-  alert(day: string, lost: string, first: string, last: string, left: string): [string, string];
-  proved(kept: string, day: string): [string, string];
-  soon(start: string, end: string): [string, string];
-  running(first: string, last: string): [string, string];
+  photo(day: string): string;
+  /** Colours of a photo that this page opened itself. */
+  colours: string;
+  /** The big block: a title, then a sentence. */
+  standing: string;
+  image(day: string): string;
+  proved(kept: string): string;
+  /** The village just opened a photo, and it shows a loss that the contract does not know. */
+  maybe: string;
+  alert: string;
+  alarm(day: string, lost: string): string;
+  over: string;
+  kept(kept: string): string;
+  /** Then two lines: what to do, and until when. */
+  what: string;
+  when: string;
+  before: string;
+  nothingToDo: string;
+  nothingRobot: string;
+  show: string;
+  prove(first: string, last: string): string;
+  /** The photo that the village just opened answers the loss. */
+  found: string;
+  left(day: string, left: string): string;
+  running(first: string, last: string): string;
+  soon(start: string, first: string, last: string): string;
+  paid(day: string): string;
+  due: string;
   days(count: number): string;
   hours(count: number): string;
   minutes(count: number): string;
   received: string;
   expected: string;
   dollars: string;
-  robot: string;
   look: string;
   /** Same button, after a loss. */
   answer: string;
@@ -38,144 +63,200 @@ export interface Texts {
   nothing(day: string): string;
   tooEarly(day: string): string;
   loss: string;
+  smallLoss: string;
+  noAnswer: string;
   send: string;
   sending: string;
   sent: string;
   proof: string;
   invented: string;
+  credit: string;
 }
 
 export const TEXTS: Record<Language, Texts> = {
   en: {
+    back: "Back",
+    fund: "The fund",
+    village: "The village",
     yourForest: "Your forest",
     hectares: "hectares",
-    over: (kept) => ["The agreement is over", `${kept} of your forest was still standing.`],
-    alert: (day, lost, first, last, left) => [
-      "A photo shows a loss",
-      `On the photo of ${day}, ${lost} of your forest looks cut. If the trees are still there, an image taken between ${first} and ${last} proves it. You have ${left} left.`,
-    ],
-    proved: (kept, day) => [
-      "Your forest was seen",
-      `${kept} of it is proved. The money arrives after ${day} if no photo shows a loss.`,
-    ],
-    soon: (start, end) => ["All is ready", `The agreement runs from ${start} to ${end}.`],
-    running: (first, last) => [
-      "No loss known",
-      `Your forest must be seen standing between ${first} and ${last}. Until then, just keep it.`,
-    ],
+    photo: (day) => `Photo of ${day}`,
+    colours: "Green: trees and plants. Orange: bare land. White: clouds. Black: shadow or water",
+    standing: "Your forest is standing",
+    image: (day) => `Seen from space on ${day}.`,
+    proved: (kept) => `${kept} of it is proved for the money.`,
+    maybe: "Trees may be missing",
+    alert: "Trees seem to be missing",
+    alarm: (day, lost) => `On the photo of ${day}, ${lost} of your forest looks cut.`,
+    over: "The agreement is over",
+    kept: (kept) => `${kept} of your forest was seen standing at the end.`,
+    what: "What to do",
+    when: "When",
+    before: "Before",
+    nothingToDo: "Nothing. Just keep your forest.",
+    nothingRobot: "Nothing. Just keep your forest: a robot looks at the photos for you.",
+    show: "Press the button to show a photo of your forest.",
+    prove: (first, last) =>
+      `Are the trees still there? Press the button. It looks for a photo that proves it, taken between ${first} and ${last}.`,
+    found: "This photo shows trees where they seemed to be missing. Send it.",
+    left: (day, left) => `${day}. You have ${left} left.`,
+    running: (first, last) => `The photos taken between ${first} and ${last} decide the money.`,
+    soon: (start, first, last) =>
+      `The agreement starts on ${start}. The photos taken between ${first} and ${last} decide the money.`,
+    paid: (day) => `The money comes after ${day}.`,
+    due: "The money can come now.",
     days: (count) => `${count} days`,
     hours: (count) => `${count} hours`,
     minutes: (count) => (count === 1 ? "1 minute" : `${count} minutes`),
     received: "Received",
     expected: "Still to come if the whole forest stands",
     dollars: "dollars",
-    robot:
-      "You have nothing to send. A robot looks at the new photos every day, and asks the radar when there are clouds.",
     look: "Look at my forest now",
-    answer: "Look for a photo that answers",
+    answer: "Look for a photo that proves it",
     weight: "Uses about 10 MB for each photo.",
     searching: "Looking for recent photos…",
     opening: (day) => `Opening the photo of ${day}…`,
     cloudy: (day) => `${day}: clouds hide your forest.`,
     shown: (day, still, gone, hidden) =>
       `${day}: ${still} stands, ${gone} looks cut${hidden ? `, clouds hide ${hidden}` : ""}.`,
-    nothing: (day) => `No clear photo since ${day}. That is normal in the rainy season.`,
+    nothing: (day) =>
+      `No clear photo since ${day}. That is normal in the rainy season. Look again in a few days.`,
     tooEarly: (day) =>
-      `Good news, and nothing to send yet: only photos from ${day} prove that the forest was kept.`,
-    loss: "This photo shows a loss. It may be haze or smoke: the next photos will tell. If trees fell, the money for these hectares goes back to the fund.",
-    send: "Send this photo to the contract",
+      `Good news, and nothing to send yet: only photos from ${day} count for the money.`,
+    loss: "Go and look. If the trees are there, it was haze or smoke, and you have nothing to do. If they fell, the money for these hectares goes back to the fund.",
+    smallLoss: "A small part looks different. It is often haze. You have nothing to do.",
+    noAnswer: "This photo does not show the missing trees. Look again in a few days.",
+    send: "Send this photo",
     sending: "Sending…",
-    sent: "The contract has your photo.",
+    sent: "Your photo has arrived.",
     proof: "Public proof",
     invented: "Play money, on a test network. This village is invented.",
+    credit: "Contains modified Copernicus Sentinel data 2019–2026.",
   },
   pt: {
+    back: "Voltar",
+    fund: "O fundo",
+    village: "A comunidade",
     yourForest: "Sua floresta",
     hectares: "hectares",
-    over: (kept) => ["O acordo terminou", `${kept} da sua floresta ainda estava de pé.`],
-    alert: (day, lost, first, last, left) => [
-      "Uma foto mostra uma perda",
-      `Na foto de ${day}, ${lost} da sua floresta parece cortada. Se as árvores ainda estão lá, uma imagem tirada entre ${first} e ${last} prova isso. Você ainda tem ${left}.`,
-    ],
-    proved: (kept, day) => [
-      "Sua floresta foi vista",
-      `${kept} está provado. O dinheiro chega depois de ${day}, se nenhuma foto mostrar uma perda.`,
-    ],
-    soon: (start, end) => ["Tudo está pronto", `O acordo vai de ${start} a ${end}.`],
-    running: (first, last) => [
-      "Nenhuma perda conhecida",
-      `Sua floresta precisa ser vista de pé entre ${first} e ${last}. Até lá, é só cuidar dela.`,
-    ],
+    photo: (day) => `Foto de ${day}`,
+    colours: "Verde: árvores e plantas. Laranja: terra nua. Branco: nuvens. Preto: sombra ou água",
+    standing: "Sua floresta está de pé",
+    image: (day) => `Vista do espaço em ${day}.`,
+    proved: (kept) => `${kept} já está provado para o dinheiro.`,
+    maybe: "Talvez faltem árvores",
+    alert: "Parece que faltam árvores",
+    alarm: (day, lost) => `Na foto de ${day}, ${lost} da sua floresta parece cortada.`,
+    over: "O acordo terminou",
+    kept: (kept) => `${kept} da sua floresta foi vista de pé no final.`,
+    what: "O que fazer",
+    when: "Quando",
+    before: "Antes de",
+    nothingToDo: "Nada. É só cuidar da sua floresta.",
+    nothingRobot: "Nada. É só cuidar da sua floresta: um robô olha as fotos por você.",
+    show: "Aperte o botão para mostrar uma foto da sua floresta.",
+    prove: (first, last) =>
+      `As árvores ainda estão lá? Aperte o botão. Ele procura uma foto que prove isso, tirada entre ${first} e ${last}.`,
+    found: "Esta foto mostra árvores onde pareciam faltar. Envie-a.",
+    left: (day, left) => `${day}. Você ainda tem ${left}.`,
+    running: (first, last) => `As fotos tiradas entre ${first} e ${last} decidem o dinheiro.`,
+    soon: (start, first, last) =>
+      `O acordo começa em ${start}. As fotos tiradas entre ${first} e ${last} decidem o dinheiro.`,
+    paid: (day) => `O dinheiro chega depois de ${day}.`,
+    due: "O dinheiro já pode chegar.",
     days: (count) => `${count} dias`,
     hours: (count) => `${count} horas`,
     minutes: (count) => (count === 1 ? "1 minuto" : `${count} minutos`),
     received: "Recebido",
     expected: "A receber se toda a floresta continuar de pé",
     dollars: "dólares",
-    robot:
-      "Você não precisa enviar nada. Um robô olha as novas fotos todos os dias e consulta o radar quando há nuvens.",
     look: "Ver minha floresta agora",
-    answer: "Procurar uma foto que responda",
+    answer: "Procurar uma foto que prove isso",
     weight: "Usa cerca de 10 MB por foto.",
     searching: "Procurando fotos recentes…",
     opening: (day) => `Abrindo a foto de ${day}…`,
     cloudy: (day) => `${day}: as nuvens escondem sua floresta.`,
     shown: (day, still, gone, hidden) =>
       `${day}: ${still} de pé, ${gone} parece cortado${hidden ? `, nuvens escondem ${hidden}` : ""}.`,
-    nothing: (day) => `Nenhuma foto limpa desde ${day}. Isso é normal na estação das chuvas.`,
+    nothing: (day) =>
+      `Nenhuma foto limpa desde ${day}. Isso é normal na estação das chuvas. Procure de novo em alguns dias.`,
     tooEarly: (day) =>
-      `Boa notícia, e ainda não há nada para enviar: só as fotos a partir de ${day} provam que a floresta foi mantida.`,
-    loss: "Esta foto mostra uma perda. Pode ser névoa ou fumaça: as próximas fotos vão dizer. Se árvores caíram, o dinheiro desses hectares volta para o fundo.",
-    send: "Enviar esta foto ao contrato",
+      `Boa notícia, e ainda não há nada para enviar: só as fotos a partir de ${day} contam para o dinheiro.`,
+    loss: "Vá olhar. Se as árvores estão lá, era névoa ou fumaça, e não há nada a fazer. Se caíram, o dinheiro desses hectares volta para o fundo.",
+    smallLoss: "Uma pequena parte parece diferente. Muitas vezes é névoa. Não há nada a fazer.",
+    noAnswer: "Esta foto não mostra as árvores que faltam. Procure de novo em alguns dias.",
+    send: "Enviar esta foto",
     sending: "Enviando…",
-    sent: "O contrato recebeu sua foto.",
+    sent: "Sua foto chegou.",
     proof: "Prova pública",
     invented: "Dinheiro fictício, em uma rede de teste. Esta comunidade é inventada.",
+    credit: "Contém dados Copernicus Sentinel modificados 2019–2026.",
   },
   fr: {
+    back: "Retour",
+    fund: "Le fonds",
+    village: "Le village",
     yourForest: "Votre forêt",
     hectares: "hectares",
-    over: (kept) => ["L’accord est terminé", `${kept} de votre forêt était encore debout.`],
-    alert: (day, lost, first, last, left) => [
-      "Une photo montre une perte",
-      `Sur la photo du ${day}, ${lost} de votre forêt paraît coupée. Si les arbres sont toujours là, une image prise entre le ${first} et le ${last} le prouve. Il vous reste ${left}.`,
-    ],
-    proved: (kept, day) => [
-      "Votre forêt a été vue",
-      `${kept} est prouvé. L’argent arrive après le ${day} si aucune photo ne montre une perte.`,
-    ],
-    soon: (start, end) => ["Tout est prêt", `L’accord va du ${start} au ${end}.`],
-    running: (first, last) => [
-      "Aucune perte connue",
-      `Votre forêt doit être vue debout entre le ${first} et le ${last}. D’ici là, il suffit de la garder.`,
-    ],
+    photo: (day) => `Photo du ${day}`,
+    colours: "Vert : arbres et plantes. Orange : terre nue. Blanc : nuages. Noir : ombre ou eau",
+    standing: "Votre forêt est debout",
+    image: (day) => `Vue depuis l’espace le ${day}.`,
+    proved: (kept) => `${kept} est déjà prouvé pour l’argent.`,
+    maybe: "Il manque peut-être des arbres",
+    alert: "Des arbres semblent manquer",
+    alarm: (day, lost) => `Sur la photo du ${day}, ${lost} de votre forêt paraît coupée.`,
+    over: "L’accord est terminé",
+    kept: (kept) => `${kept} de votre forêt a été vue debout à la fin.`,
+    what: "Que faire",
+    when: "Quand",
+    before: "Avant le",
+    nothingToDo: "Rien. Gardez simplement votre forêt.",
+    nothingRobot: "Rien. Gardez simplement votre forêt : un robot regarde les photos pour vous.",
+    show: "Appuyez sur le bouton pour montrer une photo de votre forêt.",
+    prove: (first, last) =>
+      `Les arbres sont toujours là ? Appuyez sur le bouton. Il cherche une photo qui le prouve, prise entre le ${first} et le ${last}.`,
+    found: "Cette photo montre des arbres là où ils semblaient manquer. Envoyez-la.",
+    left: (day, left) => `${day}. Il vous reste ${left}.`,
+    running: (first, last) =>
+      `Ce sont les photos prises entre le ${first} et le ${last} qui décident de l’argent.`,
+    soon: (start, first, last) =>
+      `L’accord commence le ${start}. Ce sont les photos prises entre le ${first} et le ${last} qui décident de l’argent.`,
+    paid: (day) => `L’argent arrive après le ${day}.`,
+    due: "L’argent peut arriver maintenant.",
     days: (count) => `${count} jours`,
     hours: (count) => `${count} heures`,
     minutes: (count) => (count === 1 ? "1 minute" : `${count} minutes`),
     received: "Reçu",
     expected: "À venir si toute la forêt reste debout",
     dollars: "dollars",
-    robot:
-      "Vous n’avez rien à envoyer. Un robot regarde les nouvelles photos chaque jour, et interroge le radar quand il y a des nuages.",
     look: "Regarder ma forêt maintenant",
-    answer: "Chercher une photo qui répond",
+    answer: "Chercher une photo qui le prouve",
     weight: "Utilise environ 10 Mo par photo.",
     searching: "Recherche de photos récentes…",
     opening: (day) => `Ouverture de la photo du ${day}…`,
     cloudy: (day) => `${day} : des nuages cachent votre forêt.`,
     shown: (day, still, gone, hidden) =>
       `${day} : ${still} debout, ${gone} paraît coupé${hidden ? `, des nuages cachent ${hidden}` : ""}.`,
-    nothing: (day) => `Aucune photo claire depuis le ${day}. C’est normal en saison des pluies.`,
+    nothing: (day) =>
+      `Aucune photo claire depuis le ${day}. C’est normal en saison des pluies. Regardez encore dans quelques jours.`,
     tooEarly: (day) =>
-      `Bonne nouvelle, et rien à envoyer pour l’instant : seules les photos à partir du ${day} prouvent que la forêt a été gardée.`,
-    loss: "Cette photo montre une perte. C’est peut-être de la brume ou de la fumée : les prochaines photos le diront. Si des arbres sont tombés, l’argent de ces hectares revient au fonds.",
-    send: "Envoyer cette photo au contrat",
+      `Bonne nouvelle, et rien à envoyer pour l’instant : seules les photos à partir du ${day} comptent pour l’argent.`,
+    loss: "Allez voir. Si les arbres sont là, c’était de la brume ou de la fumée, et vous n’avez rien à faire. S’ils sont tombés, l’argent de ces hectares revient au fonds.",
+    smallLoss:
+      "Une petite partie paraît différente. C’est souvent de la brume. Vous n’avez rien à faire.",
+    noAnswer:
+      "Cette photo ne montre pas les arbres qui manquent. Regardez encore dans quelques jours.",
+    send: "Envoyer cette photo",
     sending: "Envoi…",
-    sent: "Le contrat a reçu votre photo.",
+    sent: "Votre photo est arrivée.",
     proof: "Preuve publique",
     invented: "Argent fictif, sur un réseau de test. Ce village est inventé.",
+    credit: "Contient des données Copernicus Sentinel modifiées 2019–2026.",
   },
 };
+
+export type Writer = ReturnType<typeof writer>;
 
 /** Dates, sums and shares, written as people do in a language. */
 export function writer(language: Language) {
@@ -189,7 +270,9 @@ export function writer(language: Language) {
   return {
     /** `20260822` in words. */
     day: (day: string) =>
-      dates.format(Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8))),
+      dates
+        .format(Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8)))
+        .replaceAll(" ", "\u00a0"),
     number: (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 0 }),
     /** A share of a whole. A part that is not nothing is never written as 0 %. */
     share: (part: number, total: number) => {

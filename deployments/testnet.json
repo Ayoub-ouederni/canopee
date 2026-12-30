@@ -424,5 +424,10 @@
       "transaction": "1c15f94b1fe6b13cf83cb1dbd95b6d5957e4972115a75fcf874252fdac0de0f8"
     }
   ],
-  "undecided": "6b90f28f2b926d339ab663a3f258275a32b7dc43e187d9c3f634502ae6845dd5"
+  "undecided": "6b90f28f2b926d339ab663a3f258275a32b7dc43e187d9c3f634502ae6845dd5",
+  "example": {
+    "address": "CDFC67E5FV42JVROKP6PTSBLPBU26DRF54XEYKZ6U376WPD7H2PKRLYC",
+    "wasm_hash": "1ae9e6e9e80ed0fa55ce1c63a2b3a9f951e81035961feb7e2e9f78a47cff47e8",
+    "transaction": "dd073e44008793bcf6e0e1a25eab31dfb1f6d9dec987065be4a33d4172c9c786"
+  }
 }

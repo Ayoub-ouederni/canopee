@@ -1,54 +1,148 @@
-import type { ReactNode } from "react";
-import { ANSWER_DAYS } from "../../../sdk/rule.js";
+import { useState, type ReactNode } from "react";
+import { factsOf, withReward } from "../lib/facts";
+import {
+  describe,
+  forestOf,
+  stepsOf,
+  useAgreement,
+  useLatest,
+  type Subject,
+} from "../lib/following";
 import type { Agreement } from "../lib/game";
-import { describe, forestOf, mapOf, useAgreement, type Subject } from "../lib/following";
-import { proofDays } from "../lib/scout";
-import type { Step, World } from "../lib/world";
-import { date, dayOf, dollars, explorer, hectares, percent, short, today } from "../lib/words";
+import { TEXTS, writer } from "../lib/languages";
+import type { Shot } from "../lib/scout";
+import type { World } from "../lib/world";
+import { date, dayOf, dollars, explorer, hectares, short, shares, today } from "../lib/words";
 import { TransactionLink } from "./Journal";
-import { Money, withReward } from "./Money";
+import { Money } from "./Money";
 import { LandMap } from "./Plots";
+import { Scout } from "./Scout";
 import { Thumb } from "./Thumb";
 
 interface Props {
+  world: World;
   subject: Subject;
   agreement: Agreement;
+  onSent(): void;
 }
 
-/** One agreement for whoever gave the money: where it is, what the contract saw, and what is next. */
-export function Fund({ subject, agreement }: Props) {
-  const map = mapOf(agreement, subject);
+/** One agreement for whoever gave the money: where it is, what it waits for, and until when. */
+export function Fund({ world, subject, agreement, onSent }: Props) {
+  const isWatched = world.watched.some(({ agreement: id }) => id === agreement.id);
   return (
     <div className="fund-view">
       <h3>{describe(agreement)}</h3>
-      <Money agreement={agreement} />
-      <Land agreement={agreement} />
-      <p className="verdict">{next(agreement)}</p>
-      <div className="account">
-        <figure>
-          <LandMap plots={agreement.plots} view={map?.view} />
-          <figcaption className="source">
-            {map ? `Photo of ${date(map.day)}. ` : ""}Green pixels were seen standing at the end of
-            the period, pink ones are gone.
-          </figcaption>
-        </figure>
-        <History subject={subject} agreement={agreement} />
+      <div className="glance">
+        <div className="answers">
+          <dl className="facts">
+            {factsOf(agreement, isWatched).map(({ question, answer, more }) => (
+              <div key={question}>
+                <dt>{question}</dt>
+                <dd>
+                  <b>{answer}</b>
+                  {more}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <Money agreement={agreement} />
+          <Land agreement={agreement} />
+        </div>
+        <Latest world={world} subject={subject} agreement={agreement} onSent={onSent} />
       </div>
+      <h4>What happened so far</h4>
+      <History subject={subject} agreement={agreement} />
+      <p>
+        <a href={`#report/${addressOf(subject)}`}>One page to print for your donors</a>
+      </p>
       <p className="source">
+        This page just read these numbers on the public network, and nobody can change them by hand.
         Agreement <code>{short(agreement.id)}</code> in contract{" "}
         <a href={explorer.contract(agreement.contract)}>{short(agreement.contract)}</a>, from{" "}
         {date(agreement.period[0])} to {date(agreement.period[1])}
-        {agreement.hasRadar ? ", with photos and radar" : ", with photos"}. This page asks the
-        network, not the fund.
+        {agreement.hasRadar ? ", with photos and radar" : ", with photos"}.
       </p>
     </div>
   );
 }
 
+/** What follows the name of a screen in the address of the page. */
+export function addressOf({ id, copy }: Subject): string {
+  return [id, copy].filter(Boolean).join("/");
+}
+
+/** The land on the latest photo that the contract read, or on a newer one if someone asks. */
+function Latest({ world, subject, agreement, onSent }: Props) {
+  const [shot, setShot] = useState<Shot>();
+  const latest = useLatest(world, subject, agreement);
+  const { outcome, status, plots } = agreement;
+  const radar = plots
+    .flatMap(({ stood }) => stood)
+    .sort()
+    .at(-1);
+  const isRadarNewer = radar && radar > latest.day;
+  const land = plots.map(({ parcel }) => parcel);
+  return (
+    <figure className="latest">
+      <LandMap plots={agreement.plots} view={shot?.view ?? latest.view} isPlain={!!shot} />
+      <figcaption>
+        {shot ? (
+          <>
+            <b>Photo of {date(shot.day)}.</b> {TEXTS.en.colours}.
+          </>
+        ) : (
+          <>
+            <b>Latest photo that counts: {date(latest.day)}.</b>{" "}
+            {shownOn(forestOf(agreement), latest.still, latest.gone)} {drawn(latest)}
+          </>
+        )}
+        {isRadarNewer &&
+          ` Later, the radar of ${date(radar)} saw ${land.length > 1 ? "a parcel" : "it"} standing through the clouds.`}
+        {!shot && outcome.kept + outcome.lost > 0 && ` ${legend(agreement)}`}
+      </figcaption>
+      {status !== "over" && (
+        <Scout
+          key={`${agreement.id} ${status}`}
+          world={world}
+          agreement={agreement}
+          texts={TEXTS.en}
+          write={writer("en")}
+          label="Look for a newer photo"
+          onShot={setShot}
+          onSent={onSent}
+        />
+      )}
+    </figure>
+  );
+}
+
+/** What the squares drawn on the land mean. */
+export function legend({ outcome }: Agreement): string {
+  const { kept, lost } = outcome;
+  if (lost === 0) return "Green squares were seen standing at the end.";
+  if (kept === 0) return "Pink squares are gone.";
+  return "Green squares were seen standing at the end, pink ones are gone.";
+}
+
+/** What to know about the picture itself, if it is not the usual one. */
+function drawn({ view, isOpening }: ReturnType<typeof useLatest>): string | undefined {
+  if (isOpening) return "Opening the picture…";
+  if (!view) return "The picture itself could not be opened.";
+  return view.isInfrared ? `Infrared colours. ${TEXTS.en.colours}.` : undefined;
+}
+
+function shownOn(total: number, still = total, gone = 0): string {
+  if (gone === 0) return "The forest stands.";
+  const [stands, isGone] = shares([still, gone, total - still - gone]);
+  return `It shows ${stands} % of the forest standing, and ${isGone} % gone.`;
+}
+
 /** Shares of the forest: seen standing, gone, or not seen at the end of the period. */
 export function Land({ agreement }: { agreement: Agreement }) {
-  const total = forestOf(agreement);
-  const names = { kept: "standing", lost: "gone", unseen: "not\u00a0seen yet" };
+  const { kept, lost, unseen } = agreement.outcome;
+  const [first, second, third] = shares([kept, lost, unseen]);
+  const percents = { kept: first, lost: second, unseen: third };
+  const names = { kept: "standing", lost: "gone", unseen: "still to be\u00a0seen" };
   if (agreement.status === "over") names.unseen = "not\u00a0seen";
   return (
     <ul className="shares">
@@ -57,7 +151,8 @@ export function Land({ agreement }: { agreement: Agreement }) {
         if (pixels === 0) return null;
         return (
           <li key={what} className={what} style={{ flexGrow: pixels }}>
-            <b>{`${percent(pixels, total)}\u00a0%`}</b> {`${name}, ${hectares(pixels)}\u00a0ha`}
+            <b>{`${percents[what as keyof typeof names]}\u00a0%`}</b>{" "}
+            {`${name}, ${hectares(pixels)}\u00a0ha`}
           </li>
         );
       })}
@@ -65,34 +160,11 @@ export function Land({ agreement }: { agreement: Agreement }) {
   );
 }
 
-/** What happened to the money, or what is going to happen. */
-function next(agreement: Agreement): string {
-  const { status, outcome, informer, plots } = agreement;
-  const total = forestOf(agreement);
-  const [first, last] = proofDays(agreement);
-  const start = String(agreement.period[0]);
-  const settlesAt = Math.max(...plots.map((plot) => plot.settlesAt));
-  const when = settlesAt * 1_000 < Date.now() ? "now" : `after ${date(dayOf(settlesAt))}`;
-  if (status === "over") {
-    const { village, fund } = withReward(agreement.now, informer);
-    const kept = percent(outcome.kept, total);
-    return `Closed. ${kept} % of the forest was seen standing at the end. The village received ${dollars(village)} dollars in all, and ${dollars(fund)} came back to the fund.`;
-  }
-  if (status === "alert") {
-    return `A photo shows a loss on ${percent(outcome.lost, total)} % of the forest. The village can answer with an image of the next ${ANSWER_DAYS} days. The money can move ${when}.`;
-  }
-  if (outcome.kept > 0) {
-    return `${percent(outcome.kept, total)} % of the forest was seen standing at the end of the period, and no loss is known. The money can move ${when}.`;
-  }
-  if (today() < start) return `The period starts on ${date(start)}.`;
-  return `No loss is known. The forest must be seen standing between ${date(first)} and ${date(last)}. Until then, a robot looks at the new photos every day.`;
-}
-
 /** Everything that people showed to the contract, the oldest first. */
-function History({ subject, agreement }: Props) {
+export function History({ subject, agreement }: Pick<Props, "subject" | "agreement">) {
   const { plots, references, now, informer } = agreement;
   const land = plots.map(({ parcel }) => parcel);
-  const steps: Told[] = subject.steps ?? stepsOf(agreement);
+  const steps = stepsOf(agreement, subject);
   const last = references.at(-1)!;
   const { village, fund, reporters } = withReward(now, informer);
   return (
@@ -159,20 +231,6 @@ function History({ subject, agreement }: Props) {
   );
 }
 
-/** What the network alone tells: everything but the links to the transactions. */
-function stepsOf({ plots }: Agreement): Told[] {
-  const photos = plots.flatMap(({ index: plot, sights }) =>
-    sights.map(({ day, by: who }) => ({ kind: "photo" as const, plot, day, who })),
-  );
-  const radar = plots.flatMap(({ index: plot, stood }) =>
-    stood.map((day) => ({ kind: "radar" as const, plot, day })),
-  );
-  const shown = [...photos, ...radar].sort((a, b) => a.day.localeCompare(b.day));
-  return [{ kind: "create" }, ...shown];
-}
-
-type Told = Omit<Step, "transaction"> & { transaction?: string };
-
 /** The last transfer, drawn with the colours of the money bar. */
 function Sent(sums: { village: number; fund: number; proof: number }) {
   const names = { village: "Village", fund: "Fund", proof: "Neighbour" };
@@ -213,7 +271,7 @@ function Entry({ title, transaction, picture, children }: EntryProps) {
   );
 }
 
-/** All the agreements of the fund on one page, and one of them in detail. */
+/** One agreement in detail, then all those of the fund. */
 export function FundPage({
   world,
   subjects,
@@ -223,13 +281,21 @@ export function FundPage({
   subjects: Subject[];
   chosen: Subject;
 }) {
-  const { agreement, problem } = useAgreement(world, chosen);
+  const { agreement, problem, refresh } = useAgreement(world, chosen);
   return (
     <main className="fund-page">
-      <h1>Your forests</h1>
-      <p className="lead">
-        Every number comes from the contracts, just now. Nobody can write a better one by hand.
-      </p>
+      {problem && <p className="problem">{problem}</p>}
+      {!agreement && !problem && <p role="status">Reading the agreement on the network…</p>}
+      {agreement && (
+        <Fund
+          key={chosen.id}
+          world={world}
+          subject={chosen}
+          agreement={agreement}
+          onSent={refresh}
+        />
+      )}
+      <h2>All your forests</h2>
       <table>
         <thead>
           <tr>
@@ -246,9 +312,6 @@ export function FundPage({
           ))}
         </tbody>
       </table>
-      {problem && <p className="problem">{problem}</p>}
-      {!agreement && !problem && <p role="status">Reading the agreement on the network…</p>}
-      {agreement && <Fund subject={chosen} agreement={agreement} />}
     </main>
   );
 }
@@ -256,7 +319,7 @@ export function FundPage({
 function Row(props: { world: World; subject: Subject; isChosen: boolean }) {
   const { world, subject, isChosen } = props;
   const { agreement, problem } = useAgreement(world, subject);
-  const link = `#fund/${[subject.id, subject.copy].filter(Boolean).join("/")}`;
+  const link = `#fund/${addressOf(subject)}`;
   return (
     <tr aria-current={isChosen}>
       <th scope="row">
@@ -282,9 +345,12 @@ function Row(props: { world: World; subject: Subject; isChosen: boolean }) {
 function brief(agreement: Agreement): string {
   const { status, period, plots } = agreement;
   if (status === "over") return "Closed";
-  if (status === "alert") return "A loss was shown: the village can answer";
-  if (today() < String(period[0])) return `Starts on ${date(period[0])}`;
-  const settlesAt = Math.max(...plots.map((plot) => plot.settlesAt));
+  const settlesAt = Math.max(
+    ...plots.filter(({ settled }) => !settled).map((plot) => plot.settlesAt),
+  );
   if (settlesAt * 1_000 < Date.now()) return "The money can move now";
-  return `Money moves after ${date(dayOf(Math.min(...plots.map((plot) => plot.lossesUntil))))}`;
+  const end = date(dayOf(settlesAt));
+  if (status === "alert") return `Trees look gone: the village can answer until ${end}`;
+  if (today() < String(period[0])) return `Starts on ${date(period[0])}`;
+  return `The money moves by ${end}`;
 }

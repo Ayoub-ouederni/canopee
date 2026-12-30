@@ -1,4 +1,5 @@
 /** Everything that the page reads: demo data, signed images, and contracts of the test network. */
+import { tileOf } from "../../../sdk/copernicus.js";
 import { buildEvidence, fromHex, readBits } from "../../../sdk/evidence.js";
 import { Contract, findServer, retry } from "../../../sdk/network.js";
 import { FILES, Prover } from "../../../sdk/prover.js";
@@ -144,12 +145,14 @@ export class World {
     readonly areas: Area[],
     readonly places: Place[],
     readonly images: Image[],
+    /** Names of photos that this page can only draw. */
+    private readonly pictures: string[],
     /** The three passes to compare with six older images, and the places that they show. */
     readonly radar: { parcels: string[]; passes: string[]; references: string[] },
     private readonly echoes: Echo[],
     readonly deployment: Deployment,
     /** Agreements that run now, which the robot looks at every day. */
-    readonly watched: { agreement: string; place: string }[],
+    readonly watched: { agreement: string; place: string; steps?: Step[] }[],
     readonly prover: Prover,
     private readonly wasm: Record<keyof Contracts, Uint8Array>,
   ) {}
@@ -174,8 +177,19 @@ export class World {
         bytes("artifacts/canopee_test_dollar.wasm"),
       ]);
     const wasm = { reader, radar, agreement, dollar };
-    const { areas, parcels } = demo;
-    return new World(areas, parcels, images, demo.radar, echoes, deployment, watched, prover, wasm);
+    const { areas, parcels, pictures, radar: passes } = demo;
+    return new World(
+      areas,
+      parcels,
+      images,
+      pictures,
+      passes,
+      echoes,
+      deployment,
+      watched,
+      prover,
+      wasm,
+    );
   }
 
   area(name: string): Area {
@@ -219,7 +233,10 @@ export class World {
   /** What a parcel of the demo looks like on a day. */
   view(day: string, parcel: Parcel): View | undefined {
     const area = this.around(parcel);
-    if (!area || !this.days(parcel.tile).includes(day)) return undefined;
+    const isDrawn = this.pictures.some(
+      (name) => name.includes(day) && tileOf(name) === parcel.tile,
+    );
+    if (!area || !(isDrawn || this.days(parcel.tile).includes(day))) return undefined;
     return { image: this.background(area.name, day), area };
   }
 

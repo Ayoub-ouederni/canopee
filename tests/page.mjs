@@ -10,6 +10,7 @@
  * that is already online instead of the one of this folder.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as browsers from "playwright";
 
 process.env.PORT ??= "4104";
@@ -20,6 +21,9 @@ const [name = "chromium", ...chosen] = process.argv.slice(2);
 const TOGETHER = 5;
 /** The journeys with a deadline of the contract. They mostly wait, so they start first. */
 const LONGEST = ["rain", "anywhere", "cut", "haze", "square"];
+
+/** An agreement of the demo that is closed, with a photo and the radar. */
+const closed = JSON.parse(readFileSync("deployments/testnet.json")).stories.at(-1).agreement;
 
 /** What a visitor does on one page. */
 function visitor(page) {
@@ -161,6 +165,8 @@ const JOURNEYS = {
     await says("The contract sees a loss");
     await button("See it as the village").click();
     await page.locator(".village-page .state.alert").waitFor();
+    await page.getByRole("link", { name: "The fund", exact: true }).click();
+    await page.locator(".fund-page .facts").getByText("An answer from the village").waitFor();
     await page.getByRole("link", { name: "Back", exact: true }).click();
     // The village is paid for the parcel that stands before the other one is closed.
     await press("Move the money of the west parcel now");
@@ -209,7 +215,7 @@ const JOURNEYS = {
     await answered("#anywhere");
     await button("Was it a forest before?").click();
     await lock();
-    const [day] = /\d+ \w+ \d{4}/.exec(await page.locator("#anywhere .tip").innerText());
+    const [day] = /\d+\s\w+\s\d{4}/.exec(await page.locator("#anywhere .tip").innerText());
     await show(day, "neighbour");
     await says("The contract sees a loss");
     await settle();
@@ -221,7 +227,9 @@ const JOURNEYS = {
     await open("fund");
     const table = page.locator(".fund-page table tbody tr");
     await table.nth(6).waitFor();
-    await page.locator(".fund-page .verdict").waitFor();
+    const facts = page.locator(".fund-page .facts");
+    await facts.getByText(/dollars are locked/).waitFor();
+    await facts.getByText(/ at the latest/).waitFor();
     await open("village");
     const village = page.locator(".village-page");
     await village.getByText("Your forest, 449 hectares").waitFor();
@@ -238,12 +246,27 @@ const JOURNEYS = {
       .waitFor();
   },
 
+  /** The page for the donors, on an agreement that is closed: one sheet of paper. */
+  async report({ page, open }) {
+    await open(`report/${closed}`);
+    const report = page.locator(".report");
+    await report.getByText("Before: ").waitFor();
+    await report.getByText("After: ").waitFor();
+    // Every line gives a transaction, and not only the address of the contract.
+    const proofs = await report.locator("section a").allInnerTexts();
+    assert.ok(proofs.length >= 3);
+    for (const proof of proofs) assert.match(proof, /\/tx\/[0-9a-f]{64}$/);
+    if (name !== "chromium") return;
+    const paper = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+    assert.equal(paper.toString("latin1").match(/\/Type \/Page\b/g).length, 1);
+  },
+
   /** On a phone, nothing is wider than the screen. */
   async phone({ page, open, answered }) {
     await page.setViewportSize({ width: 360, height: 780 });
     await answered();
     await page.locator("#follow .fund-view .landmap").waitFor();
-    for (const screen of ["look", "fund", "village"]) {
+    for (const screen of ["look", "fund", "village", "report"]) {
       await open(screen);
       await page.waitForTimeout(2_000);
       const width = await page.evaluate(() => document.documentElement.scrollWidth);

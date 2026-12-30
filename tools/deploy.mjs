@@ -3,7 +3,8 @@
  * contracts read the pictures of the demo. Writes `deployments/testnet.json`.
  *
  * With `--only agreement`, it only makes a new contract for agreements, that remembers no loss, and
- * keeps the readers. The stories can then be played again.
+ * keeps the readers. The stories can then be played again. With `--only example`, it only makes a new
+ * example of a contract that asks the reader.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -48,9 +49,13 @@ const agreement = async () =>
     readers: { photos: deployment.reader.address, radar: deployment.radar.address },
     shortest_answer_time: SHORTEST_ANSWER_TIME,
   });
-if (option("only") === "agreement") {
+const example = async () => install("example", { reader: deployment.reader.address });
+const parts = { agreement, example };
+const only = option("only");
+if (only) {
+  if (!(only in parts)) throw new Error("--only takes agreement or example");
   Object.assign(deployment, readJson("deployments/testnet.json"));
-  deployment.agreement = await agreement();
+  deployment[only] = await parts[only]();
   writeJson("deployments/testnet.json", deployment);
   process.exit();
 }
@@ -61,6 +66,7 @@ deployment.radar = await install("radar", { keys: deployment.reader.address });
 deployment.empty_radar = await install("radar", { keys: deployment.reader.address });
 deployment.agreement = await agreement();
 deployment.test_dollar = await install("test_dollar", null);
+deployment.example = await example();
 
 const { reader } = openContracts(deployment, options, account);
 

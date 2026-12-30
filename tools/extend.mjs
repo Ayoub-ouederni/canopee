@@ -34,7 +34,7 @@ const account = await openAccount();
 const options = await network();
 const server = new rpc.Server(options.rpcUrl);
 
-const names = ["reader", "radar", "agreement", "test_dollar"];
+const names = ["reader", "radar", "agreement", "test_dollar", "example"];
 const everything = [...names, "empty_radar"];
 const instances = everything.map((name) => new Contract(deployment[name].address).getFootprint());
 await extend("contracts", instances);
