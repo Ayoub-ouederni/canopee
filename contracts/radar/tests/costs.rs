@@ -12,7 +12,7 @@ use canopee_testkit as testkit;
 use soroban_sdk::testutils::Ledger as _;
 use soroban_sdk::{contract, contractimpl, BytesN, Env, Symbol};
 use testkit::dice::ABSURD;
-use testkit::radar::{key, numbers, Pass, Scene};
+use testkit::radar::{key, window_numbers, Pass, Scene};
 
 /// The network allows 400 million instructions and 132,096 bytes. A step must leave some room.
 const LIMIT: i64 = 200_000_000;
@@ -90,7 +90,7 @@ fn absurd_numbers_get_a_named_refusal() {
             let changed = match place {
                 8 => &mut evidence.image.chunks,
                 9 => &mut evidence.calibration.chunks,
-                _ => numbers(&mut evidence).into_iter().nth(place).unwrap(),
+                _ => window_numbers(&mut evidence).into_iter().nth(place).unwrap(),
             };
             *changed = absurd;
             env.cost_estimate().budget().reset_unlimited();

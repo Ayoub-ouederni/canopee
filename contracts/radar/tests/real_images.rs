@@ -81,7 +81,7 @@ fn damage(dice: &mut Dice, evidence: &mut RadarEvidence) {
         1 => damage_pieces(dice, &mut evidence.calibration),
         2 => {
             let chosen = dice.roll(8) as usize;
-            dice.shift(testkit::radar::numbers(evidence).into_iter().nth(chosen).unwrap());
+            dice.shift(testkit::radar::window_numbers(evidence).into_iter().nth(chosen).unwrap());
         }
         3 => evidence.band = if evidence.band == Band::Vh { Band::Vv } else { Band::Vh },
         _ => {
