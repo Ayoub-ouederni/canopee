@@ -13,12 +13,12 @@ doctest = false
 [dependencies]
 canopee-core.workspace = true
 canopee-reader-interface.workspace = true
-soroban-sdk.workspace = true
+soroban-sdk = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 canopee-reader.workspace = true
 canopee-testkit.workspace = true
-soroban-sdk = { workspace = true, features = ["testutils"] }
+soroban-sdk = { workspace = true, features = ["alloc", "testutils"] }
 
 [lints]
 workspace = true

@@ -9,7 +9,7 @@ import { cutRadar, openRadar, search } from "./radar.mjs";
 const YEARS = 6;
 
 /**
- * Has the contract read a photo, then brings it to a parcel of an agreement.
+ * Has the contract read a photo, then brings it to a parcel of an agreement. Returns the transaction.
  *
  * @param reporter who gets the bounty if this photo proves a loss: usually whoever pays for it
  */
@@ -24,6 +24,7 @@ export async function showPhoto(
   const call = { id, plot, picture: pictureOf(picture), reporter };
   const { hash } = await contracts.agreement.send("submit", call);
   console.log(`\nBrought the photo of ${picture.day}\n  ${hash}\n`);
+  return hash;
 }
 
 /** Has the contract read nine radar images, then brings them to a parcel of an agreement. */
@@ -43,6 +44,7 @@ export async function showRadar(contracts, id, plot, parcel, { passes, reference
     references: pictures.slice(passes.length),
   });
   console.log(`\nBrought the radar from ${passes[0].day}\n  ${hash}\n`);
+  return hash;
 }
 
 /**

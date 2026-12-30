@@ -1,4 +1,7 @@
-# Watches the agreements of `deployments/watched.json` every day, for free: see `tools/watch.mjs`.
+# Watches the agreements of `deployments/watched.json` every day, for free: see `tools/watch.mjs`. Then
+# it warns the fund if trees are gone or if an image is missing: see `tools/alert.mjs`. The warning is
+# an issue of this repository, and GitHub sends an email to everyone who watches it (Watch, Custom,
+# Issues). The variable PAGE of the repository is the address of the page, if it is online.
 #
 # There is no secret here: anyone can bring what the satellites saw, so this uses a new account of the
 # test network each time, and leaves the bounties to whoever paid for the forest. A copy of this
@@ -9,10 +12,15 @@ on:
   schedule:
     - cron: "17 6 * * *"
   workflow_dispatch:
+    inputs:
+      trial:
+        description: Send a trial alert, to check that the emails arrive
+        type: boolean
   push:
     paths: [deployments/watched.json, .github/workflows/watch.yml]
 permissions:
-  contents: read
+  contents: write
+  issues: write
 concurrency: watch
 jobs:
   watch:
@@ -34,7 +42,22 @@ jobs:
       - name: Look at the latest images
         shell: bash
         run: |
-          npm run --silent watch -- --send --reporter payer 2>&1 | tee watch.log
+          npm run --silent watch -- --send --reporter payer --json 2>&1 >watch.json | tee watch.log
+      - name: Warn the fund
+        if: ${{ !cancelled() }}
+        run: npm run --silent alert -- watch.json --send ${{ inputs.trial && '--trial' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PAGE: ${{ vars.PAGE }}
+      # Rare: only when it brought an image or moved the money.
+      - name: Keep the links to the transactions
+        if: ${{ !cancelled() }}
+        run: |
+          git diff --quiet deployments/watched.json && exit
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --message "Record what the watcher did" deployments/watched.json
+          git pull --rebase && git push
       - name: Keep a report
         if: always()
         run: |

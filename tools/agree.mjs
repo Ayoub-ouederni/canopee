@@ -3,7 +3,7 @@
  *
  *   npm run agree -- --latitude -10.612 --longitude -64.837 --village G… \
  *     --from 20270101 --to 20271231 --amount 1000 [--advance 20] [--bounty 50] [--side 9] \
- *     [--answer-days 30] [--evergreen] [--radar] [--token C…] [--identity name]
+ *     [--answer-days 30] [--evergreen] [--radar] [--token C…] [--identity name] [--watch <place>]
  *
  * `--side` is the width of the land, in pixels of 60 m: a large one is cut into several parcels, and
  * those that are not a forest are left out. One agreement covers up to 10,000 hectares.
@@ -15,7 +15,8 @@
  * `--radar` lets the radar prove that the forest stands when clouds hide it.
  *
  * The advance is a percentage. Without `--token`, the money is the play money of the demo. The
- * account of this computer pays, or the `--identity` of stellar-cli.
+ * account of this computer pays, or the `--identity` of stellar-cli. `--watch` adds the agreement to
+ * `deployments/watched.json`, with the name of its place: the daily robot and the page follow it.
  */
 import { Address } from "@stellar/stellar-sdk";
 import { daysAfter, daysBetween, isSameSeason } from "../sdk/copernicus.js";
@@ -35,6 +36,7 @@ import {
   readJson,
   stop,
   UNIT,
+  writeJson,
 } from "./stellar.mjs";
 
 const REFERENCES = 3;
@@ -167,6 +169,11 @@ const terms = {
 const created = await agreement.send("create", { terms, nonce: BigInt(Date.now()) });
 const id = toHex(created.result);
 console.log(`\nMoney locked\n  ${created.hash}\n`);
+if (option("watch")) {
+  const file = "deployments/watched.json";
+  const steps = [{ kind: "create", transaction: created.hash }];
+  writeJson(file, [...readJson(file), { agreement: id, place: option("watch"), steps }]);
+}
 await describe(contracts, created.result);
 console.log(`
 Watch it:          npm run watch -- --agreement ${id} --send

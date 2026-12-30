@@ -106,3 +106,26 @@ export function countProofs(days, ends) {
     return days.filter(isProof).length;
   });
 }
+
+/**
+ * How many pixels of a parcel may be gone, although the contract does not know it: the latest image
+ * that shows them says so, and it can still be haze. The watcher waits for other photos before it
+ * accuses anyone, but the fund can already call the village.
+ *
+ * @param parcel `{ lost, sights }`, as for `planPhotos`
+ * @param photos `[{ day, views }]`, as for `planPhotos`
+ */
+export function suspectOf({ lost, sights }, photos) {
+  const latest = [
+    ...sights.map(({ day, still, gone }) => ({
+      day,
+      views: still.map((is, i) => (is ? "still" : gone[i] ? "gone" : "hidden")),
+    })),
+    ...photos,
+  ].sort((a, b) => b.day.localeCompare(a.day));
+  return lost.filter((isLost, i) => {
+    if (isLost) return false;
+    const shown = latest.find(({ views }) => views[i] === "still" || views[i] === "gone");
+    return shown?.views[i] === "gone";
+  }).length;
+}

@@ -1,10 +1,22 @@
 [
   {
     "agreement": "c6d1ad6e2aa72bc498695f2fb194f8a493138ec6be61ea5ae30df511ceaa99d9",
-    "place": "Pará"
+    "place": "Pará",
+    "steps": [
+      {
+        "kind": "create",
+        "transaction": "a10e10cc9186192e8370495120af6c5e852587a32cbd856fe033a8ec027261f6"
+      }
+    ]
   },
   {
     "agreement": "3d1a6a2e929d02dfaa70dfabf7ca8e1fff83c4ddc3922f93f495c61b8e42ddff",
-    "place": "Rondônia"
+    "place": "Rondônia",
+    "steps": [
+      {
+        "kind": "create",
+        "transaction": "6efc0c9750786af62cc7f8da9007aa1fdd79568bc1c4f80072a182a34b86e80e"
+      }
+    ]
   }
 ]

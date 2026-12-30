@@ -9,12 +9,15 @@
  * With `--send`, it brings what changes something: a loss that lasts, which earns the bounty for the
  * account of this computer or `--reporter`, an answer to a false alarm, or a proof that the forest
  * stands. When the time to answer is over, it moves the money. Without `--agreement`, it watches those of
- * `deployments/watched.json`. It looks at the photos of the last `--days`, because each complete
- * photo weighs about 10 MB.
+ * `deployments/watched.json`, and writes its transactions there. It looks at the photos of the last
+ * `--days`, because each complete photo weighs about 10 MB.
+ *
+ * With `--json`, the standard output is one JSON document: see `AGENTS.md`. `tools/alert.mjs` reads it
+ * to warn the fund.
  */
 import { daysAfter } from "../sdk/copernicus.js";
 import { fromHex, readBits } from "../sdk/evidence.js";
-import { planPhotos } from "../sdk/plan.js";
+import { planPhotos, suspectOf } from "../sdk/plan.js";
 import { ANSWER_DAYS, judge, PROOF_DAYS, STANDING } from "../sdk/rule.js";
 import { search } from "./copernicus.mjs";
 import { cutPhoto, look, openPhoto } from "./pictures.mjs";
@@ -22,6 +25,7 @@ import { isOutlined, sketchChange } from "./radar.mjs";
 import { listRadar, showPhoto, showRadar } from "./show.mjs";
 import {
   agreementOf,
+  answer,
   describe,
   network,
   openAccount,
@@ -29,7 +33,9 @@ import {
   option,
   plotsOf,
   readJson,
+  record,
   settlePlots,
+  stateOf,
 } from "./stellar.mjs";
 
 /** Above this share of clouds over the whole photo, in percent, the land is rarely visible. */
@@ -47,40 +53,60 @@ const contracts = openContracts(
   await openAccount(),
 );
 const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
-const watched = readJson("deployments/watched.json").map(({ agreement }) => agreement);
-const ids = option("agreement") ? [option("agreement")] : watched;
+const watched = readJson("deployments/watched.json");
+const ids = option("agreement") ? [option("agreement")] : watched.map((one) => one.agreement);
+const results = [];
 for (const id of ids) {
+  const place = watched.find(({ agreement }) => agreement === id)?.place;
   try {
-    await watch(fromHex(id));
+    results.push({ place, ...(await watch(fromHex(id))) });
   } catch (error) {
     // The other agreements must still be watched.
     console.error(error);
+    results.push({ place, agreement: id, error: error.message, refusal: error.reason });
     process.exitCode = 1;
   }
   console.log();
 }
+answer(results);
 
+/** What is known of an agreement after today, and what this run saw and did. */
 async function watch(id) {
   const { terms, seen_on } = await agreementOf(contracts, id);
-  await describe(contracts, id);
+  const before = await describe(contracts, id);
   const [first, last] = [String(terms.first_day), String(terms.last_day)];
   const until = daysAfter(last, ANSWER_DAYS);
   const agreement = { id, terms, seasons: seen_on.map(String), first, last, until };
-  if (today < first) return console.log(`\nThe period starts on ${first}.`);
+  if (today < first) {
+    console.log(`\nThe period starts on ${first}.`);
+    return { ...before, looked: [], suspected: 0, found: [], sent: [] };
+  }
 
-  const plans = await watchPhotos(agreement);
+  const { plans, looked } = await watchPhotos(agreement);
   if (terms.radar) await askRadar(agreement, plans);
   const pictures = plans.flatMap(({ pictures }) => pictures);
   for (const { index, what } of pictures) {
     console.log(`Parcel ${index}: ${what}${send ? "" : ". Bring it with --send"}`);
   }
-  if (send) for (const { bring } of pictures) await attempt(bring);
+  const sent = [];
+  if (send) for (const picture of pictures) sent.push(...(await attempt(picture)));
   if (pictures.length === 0) console.log("\nNothing to bring today.");
-  await settle(agreement);
+  sent.push(...(await settle(agreement)));
+  record(id, sent);
   if (send && pictures.length > 0) await describe(contracts, id);
+  return {
+    ...(sent.length > 0 ? await stateOf(contracts, id) : before),
+    looked,
+    suspected: plans.reduce((sum, { suspected }) => sum + suspected, 0),
+    found: pictures.map(({ index, day, what }) => ({ parcel: index, day, what })),
+    sent,
+  };
 }
 
-/** For each open parcel, the photos to bring, and the pixels that need another proof after them. */
+/**
+ * For each open parcel, the photos to bring, the pixels that need another proof after them, and those
+ * that may be gone. Also what each photo shows.
+ */
 async function watchPhotos({ id, terms, seasons, first, last, until }) {
   const plots = await openPlots(id, terms);
   const oldest = daysAfter(today, -span);
@@ -91,6 +117,7 @@ async function watchPhotos({ id, terms, seasons, first, last, until }) {
   console.log(`\n${found.length || "No"} recent photos of the period without too many clouds`);
 
   const shots = plots.map(() => []);
+  const looked = [];
   for (const { product, day } of found.reverse()) {
     const known = ({ plot }) => plot.sights.some((sight) => day === `${sight.day}`);
     if (plots.every(known)) continue;
@@ -110,9 +137,10 @@ async function watchPhotos({ id, terms, seasons, first, last, until }) {
       }
     });
     console.log(`${day}  ${counts.still} pixels still there, ${counts.gone} gone`);
+    looked.push({ day, standing: counts.still, gone: counts.gone });
   }
 
-  return plots.map((opened, at) => {
+  const plans = plots.map((opened, at) => {
     const { index, plot, report } = opened;
     const bits = (bytes) => readBits(bytes, plot.usual.length);
     const sights = plot.sights.map(({ day, still, gone }) => {
@@ -133,10 +161,13 @@ async function watchPhotos({ id, terms, seasons, first, last, until }) {
       const { picture } = shots[at].find((shot) => shot.day === day);
       const reporter = option("reporter") === "payer" ? terms.payer : option("reporter");
       const bring = () => showPhoto(contracts, id, index, picture, reporter);
-      return { index, day, why, what: `the photo of ${day} ${why}`, bring };
+      const who = reporter === terms.payer ? "fund" : "neighbour";
+      return { kind: "photo", who, index, day, why, what: `the photo of ${day} ${why}`, bring };
     });
-    return { ...opened, sights, pictures, unseen };
+    const suspected = suspectOf(state, shots[at]);
+    return { ...opened, sights, pictures, unseen, suspected };
   });
+  return { plans, looked };
 }
 
 /**
@@ -167,13 +198,14 @@ async function askRadar({ id, first, last, until }, plans) {
       const [{ day }] = choice.passes;
       const bring = () => showRadar(contracts, id, index, parcel, choice);
       const what = `the radar from ${day} shows that the forest stands`;
-      plan.pictures.push({ index, day, what, bring });
+      plan.pictures.push({ kind: "radar", index, day, what, bring });
     };
 
     for (const picture of plan.pictures.filter(({ why }) => why === "shows a loss")) {
       const { day } = picture;
       if (!(await find(daysAfter(day, 1), daysAfter(day, ANSWER_DAYS)))) continue;
       console.log(`Parcel ${index}: haze on ${day}, because the radar sees the forest after it`);
+      plan.suspected = 0;
       plan.pictures = plan.pictures.filter((other) => other !== picture);
     }
     // Someone else may have shown such a photo.
@@ -193,27 +225,30 @@ async function askRadar({ id, first, last, until }, plans) {
   }
 }
 
-/** Moves the money of the parcels whose time to answer is over. */
+/** Moves the money of the parcels whose time to answer is over. Returns the transactions. */
 async function settle({ id, terms }) {
   const ready = (await openPlots(id, terms)).filter(
     ({ report }) => Number(report.settles_at) * 1000 < Date.now(),
   );
-  if (ready.length === 0) return;
+  if (ready.length === 0) return [];
   console.log(`\nThe time to answer is over for ${ready.length} parcels: the money can move.`);
   const plots = ready.map(({ index }) => index);
-  if (send) await settlePlots(contracts, id, plots);
+  if (!send) return [];
+  const hashes = await settlePlots(contracts, id, plots);
+  return hashes.map((transaction) => ({ kind: "settle", transaction }));
 }
 
 async function openPlots(id, terms) {
   return (await plotsOf(contracts, id, terms.land)).filter(({ plot }) => !plot.settled);
 }
 
-/** One picture that the contract refuses must not stop the others. */
-async function attempt(bring) {
+/** One picture that the contract refuses must not stop the others. Returns the transaction, if any. */
+async function attempt({ kind, who, index: plot, day, bring }) {
   try {
-    await bring();
+    return [{ kind, who, plot, day, transaction: await bring() }];
   } catch (error) {
     if (!error.reason) throw error;
     console.log(`The contract refused: ${error.reason}`);
+    return [];
   }
 }
