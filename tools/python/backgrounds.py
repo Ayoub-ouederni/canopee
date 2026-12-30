@@ -7,10 +7,12 @@
 They are only there for people: the contract never sees them. The true colour images turn clouds into
 plain white. So when nothing else is visible, the picture comes from the same bands with less light.
 Run it with
-`uv run tools/python/backgrounds.py`. It also writes where each area is on Earth.
+`uv run tools/python/backgrounds.py`. It also writes where each area is on Earth. With names of images
+after it, it only makes their pictures.
 """
 
 import json
+import sys
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -71,7 +73,9 @@ def cut(product):
 
 with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", CPL_VSIL_CURL_CHUNK_SIZE=1_048_576):
     with ThreadPoolExecutor(3) as pool:
-        grids = dict(pool.map(cut, demo["images"]))
+        grids = dict(pool.map(cut, sys.argv[1:] or demo["images"] + demo["pictures"]))
+if sys.argv[1:]:
+    sys.exit()
 
 tiles = {area["name"]: area["tile"] for area in demo["areas"]}
 places = {}
