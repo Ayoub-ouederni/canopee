@@ -15,6 +15,11 @@
     "wasm_hash": "9ea46e32ffd49ea5930325d485cc4d86e200e88f7896337fc780b87494733d9a",
     "transaction": "53d5741007da4f532d27da4fa7a1eaad88da97355ce32b01c12c4e5ec1860da2"
   },
+  "empty_radar": {
+    "address": "CBSWQAAHV4WP7VHVLL5PEJWXVPX6554WA4E64J74TZTV3JEMFQUOCIKQ",
+    "wasm_hash": "9ea46e32ffd49ea5930325d485cc4d86e200e88f7896337fc780b87494733d9a",
+    "transaction": "e84b63f812c9588b8023c90ebe900d086f6e32ec1565ea344ff5fd7c5edfe074"
+  },
   "agreement": {
     "address": "CC7IZJ7I7JVCZWLCYKDEYXNS3HK7VWVLAU2MM4CJ7WGURWLZNE7ZFYZE",
     "wasm_hash": "b0047815d2ac37d7b46ecc552e5f97b52eb5384f1ac576800261e6ba625877a0",
@@ -73,21 +78,28 @@
       },
       "steps": [
         {
+          "kind": "mint",
           "what": "mint play money",
           "transaction": "f65e0352137546b0f1e0a11e1225abdddac9a236a4bf2cdffc8a37dc3dd325f7",
           "fee": "0.05 XLM"
         },
         {
+          "kind": "create",
           "what": "lock the money, pay the advance",
           "transaction": "bf44bec85f9e2b18bc7f6e7f5757d3b038a19c560b1501660276adfe898d2c60",
           "fee": "0.98 XLM"
         },
         {
+          "kind": "photo",
+          "who": "village",
+          "plot": 0,
+          "day": "20260822",
           "what": "village shows 20260822: 81 kept, 0 lost, 0 not seen",
           "transaction": "137ef4ec3247723bccb5f2fa065dc7ff21ca279a5dec387b01d43a36982804c2",
           "fee": "0.10 XLM"
         },
         {
+          "kind": "settle",
           "what": "settle",
           "transaction": "f502439f5dc5d9b832a20ff685e7016d80965bf9d5caad81aae15107b5aa05ac",
           "fee": "0.00 XLM"
@@ -113,21 +125,28 @@
       },
       "steps": [
         {
+          "kind": "mint",
           "what": "mint play money",
           "transaction": "e025c3eac2034751c5630c5794db3dcb9f6647d43a78225363a5bef240cdf1e7",
           "fee": "0.05 XLM"
         },
         {
+          "kind": "create",
           "what": "lock the money, pay the advance",
           "transaction": "80de3cb24f94555213ee09d37776fa0ce1c3fd8daec9ff0242ba3adbd2c3ce18",
           "fee": "0.98 XLM"
         },
         {
+          "kind": "photo",
+          "who": "neighbour",
+          "plot": 0,
+          "day": "20230722",
           "what": "neighbour shows 20230722: 7 kept, 61 lost, 13 not seen",
           "transaction": "ca1e6c5030a14882a94da7d4db219c0e36654947b3148b6ce83b3c50b319af9a",
           "fee": "0.10 XLM"
         },
         {
+          "kind": "settle",
           "what": "settle",
           "transaction": "9c09efed0548051f16793838a3668a5c9dff12f0e76d960fd139d9c931aeb928",
           "fee": "0.36 XLM"
@@ -153,26 +172,37 @@
       },
       "steps": [
         {
+          "kind": "mint",
           "what": "mint play money",
           "transaction": "b70ded35211eeb285f7c109b163c222a500c94966369ba3a21e1cf0da6896d53",
           "fee": "0.05 XLM"
         },
         {
+          "kind": "create",
           "what": "lock the money, pay the advance",
           "transaction": "b79c757f8509922571a6dc3acc566e32deffa3a93f73744914d22a185bf20f05",
           "fee": "0.98 XLM"
         },
         {
+          "kind": "photo",
+          "who": "village",
+          "plot": 0,
+          "day": "20250904",
           "what": "village shows 20250904: 0 kept, 0 lost, 78 not seen",
           "transaction": "0428bdb58b9246f5d28faeaf4ed34403cd09ed910788fa4f62b51768eb845ef1",
           "fee": "0.10 XLM"
         },
         {
+          "kind": "photo",
+          "who": "neighbour",
+          "plot": 0,
+          "day": "20260716",
           "what": "neighbour shows 20260716: 2 kept, 70 lost, 6 not seen",
           "transaction": "34524d54d296c700507afbfd77f8774f4c5100d534aec828d8e8894c704147dd",
           "fee": "0.10 XLM"
         },
         {
+          "kind": "settle",
           "what": "settle",
           "transaction": "732d0794bac682b3317e0d1ad5a3d4344d0a09578bba818e8536ea30d5386080",
           "fee": "0.36 XLM"
@@ -198,26 +228,37 @@
       },
       "steps": [
         {
+          "kind": "mint",
           "what": "mint play money",
           "transaction": "6fc714c0494cfe68541aba7eb957007bbdb5e1fd72d12b3120c43f04cc2b7fed",
           "fee": "0.05 XLM"
         },
         {
+          "kind": "create",
           "what": "lock the money, pay the advance",
           "transaction": "279331ec2e16a5e81deab829459e03b8979affaf2e663664d4b3ffa0a66eed2e",
           "fee": "0.98 XLM"
         },
         {
+          "kind": "photo",
+          "who": "neighbour",
+          "plot": 0,
+          "day": "20260716",
           "what": "neighbour shows 20260716: 7 kept, 19 lost, 55 not seen",
           "transaction": "28c4a80eefb513fcd98e0a867dc5ced73862d48de1b9fd08f623a558b590be43",
           "fee": "0.10 XLM"
         },
         {
+          "kind": "photo",
+          "who": "village",
+          "plot": 0,
+          "day": "20260731",
           "what": "village shows 20260731: 81 kept, 0 lost, 0 not seen",
           "transaction": "4174a77b389864361f0d00b7dbb0c16c4b4c374154be9a675e68e1c24783a5ca",
           "fee": "0.10 XLM"
         },
         {
+          "kind": "settle",
           "what": "settle",
           "transaction": "38905d1db2c67de84e42b3850654549657d745981e0a911dc6eeed282d589963",
           "fee": "0.00 XLM"
@@ -249,26 +290,36 @@
       },
       "steps": [
         {
+          "kind": "mint",
           "what": "mint play money",
           "transaction": "8e903f626c757f7a54aed92e97559e90687d9ecc37b3b7c5cc8d180e6ba2a52a",
           "fee": "0.05 XLM"
         },
         {
+          "kind": "create",
           "what": "lock the money, pay the advance",
           "transaction": "2733a737af32b0865bd03affb6d15a8bf39704227aafb22a170b64410c20b90c",
           "fee": "1.24 XLM"
         },
         {
+          "kind": "radar",
+          "who": "village",
+          "plot": 0,
           "what": "village shows the radar: 81 kept, 0 lost, 0 not seen",
           "transaction": "1645d09a7c3c80d46e8ebe6a021a70650fb546771182efa4623c490c1c8ed7d6",
           "fee": "0.00 XLM"
         },
         {
+          "kind": "photo",
+          "who": "neighbour",
+          "plot": 1,
+          "day": "20250812",
           "what": "neighbour shows 20250812: 0 kept, 54 lost, 27 not seen",
           "transaction": "e5bafc3986d37de3d2103e8d7d3bf6438e5fab6ee58e3c6b9291351369930e8f",
           "fee": "0.10 XLM"
         },
         {
+          "kind": "settle",
           "what": "settle",
           "transaction": "85382dd795855bf9b43e06de5ed24693562236b773a358af3a0c545dd321456d",
           "fee": "0.36 XLM"
@@ -295,26 +346,36 @@
     },
     "steps": [
       {
+        "kind": "mint",
         "what": "mint play money",
         "transaction": "e88a0f89d52038bd27e67fe672593be28dd14692bbe1683eb36a819c8e478928",
         "fee": "0.05 XLM"
       },
       {
+        "kind": "create",
         "what": "lock the money, pay the advance",
         "transaction": "d148d7225d697a3bda926153cc9d5666881c5b8cdbb9a87add45dc0eb8b11f35",
         "fee": "0.91 XLM"
       },
       {
+        "kind": "photo",
+        "who": "neighbour",
+        "plot": 0,
+        "day": "20260716",
         "what": "neighbour shows 20260716: 7 kept, 19 lost, 55 not seen",
         "transaction": "53428f0bbf593ce11a911bd01ea2438f225b72bbaf0ebbdd48eade397c668ea2",
         "fee": "0.10 XLM"
       },
       {
+        "kind": "settle",
         "what": "settle",
         "transaction": "841c9817aeb2fd92bdec11bdcd1e766760c6751fa559fab09242f10efd51d252",
         "fee": "0.36 XLM"
       },
       {
+        "kind": "restore",
+        "who": "village",
+        "day": "20260731",
         "what": "village corrects the loss with 20260731",
         "transaction": "486f7abd35ea5f2d16a1da79bbf599990cb51e2f6b72c0e3903672fd18ae27cf",
         "fee": "0.00 XLM"

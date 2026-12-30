@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { middle } from "../../../sdk/place.js";
+import { FOREST } from "../../../sdk/rule.js";
 import { explore, findGround, open, teachKey, type Offer, type Visit } from "../lib/anywhere";
 import type { Played } from "../lib/game";
 import type { Pixel, World } from "../lib/world";
@@ -18,12 +19,12 @@ const PLACES: { name: string; at: string; year?: string }[] = [
   { name: "Cleared in 2026, Papua", at: "-7.8973, 140.5951", year: "2026" },
 ];
 
-/** Years of the pictures that the contract can read. Without a year, the latest ones. */
+/** Years of the photos that the contract can read. Without a year, the latest ones. */
 const YEARS = Array.from({ length: new Date().getFullYear() - 2017 }, (_, i) => String(2018 + i));
 
 interface Props {
   world: World;
-  onFollow(played: Played): void;
+  onFollow(played: Played, screen: "fund" | "village"): void;
 }
 
 export function Anywhere({ world, onFollow }: Props) {
@@ -70,9 +71,9 @@ export function Anywhere({ world, onFollow }: Props) {
       <div className="intro">
         <h2>Try your own forest</h2>
         <p className="lead">
-          Nothing is prepared here. Choose a place on Earth: your browser finds a clear picture in
-          the public archives, cuts out the land, and asks the same contract. Then lock play money
-          for it.
+          Nothing is prepared here. Choose a place on Earth: your browser finds a clear photo in the
+          public archives, cuts out the land, and asks the same contract. Then lock play money for
+          it.
         </p>
       </div>
       <div className="body">
@@ -94,7 +95,7 @@ export function Anywhere({ world, onFollow }: Props) {
             />
           </label>
           <label>
-            Pictures
+            Photos
             <select
               value={year}
               onChange={({ target }) => (visit ? go(typed, target.value) : setYear(target.value))}
@@ -128,20 +129,20 @@ interface LandProps {
   visit: Visit;
   onChange(visit: Visit): void;
   onOpen(chosen: Visit["days"][number]): void;
-  onFollow(played: Played): void;
+  onFollow(played: Played, screen: "fund" | "village"): void;
 }
 
 function Land({ world, visit, onChange, onOpen, onFollow }: LandProps) {
   const { parcel, area, days, chosen, picture, image, size, status } = visit;
   const answer = useReading(world, picture, parcel);
   const [teaching, setTeaching] = useState(false);
-  /** The land of the last agreement that the visitor asked for, and the picture they had seen. */
+  /** The land of the last agreement that the visitor asked for, and the photo they had seen. */
   const [offer, setOffer] = useState<Offer & { seen: string }>();
   const pixels = answer.reading?.pixels;
   const share = (test: (pixel: Pixel) => boolean) =>
     pixels ? pixels.filter(test).length / pixels.length : 0;
   const isClear = share(({ clear }) => clear) >= 0.9;
-  const isForest = share(({ clear, forest }) => clear && forest) >= 0.7;
+  const isForest = share(({ clear, index }) => clear && index >= FOREST) >= 0.7;
   const place = `${chosen?.product} ${parcel.column} ${parcel.row}`;
   const board = useRef<HTMLDivElement>(null);
   useEffect(() => board.current?.scrollIntoView({ block: "nearest" }), [offer]);
@@ -157,7 +158,7 @@ function Land({ world, visit, onChange, onOpen, onFollow }: LandProps) {
   return (
     <>
       {days.length > 0 && (
-        <div className="days" role="group" aria-label="Recent pictures">
+        <div className="days" role="group" aria-label="Recent photos">
           {days.map((candidate) => (
             <button
               key={candidate.product}
@@ -216,12 +217,12 @@ function Land({ world, visit, onChange, onOpen, onFollow }: LandProps) {
       {offer && (
         <div ref={board} className="board">
           <Board
-            key={`${offer.seen} ${offer.ground.parcel.column} ${offer.ground.parcel.row}`}
+            key={`${offer.seen} ${offer.ground.land[0]!.column} ${offer.ground.land[0]!.row}`}
             world={world}
             ground={offer.ground}
             tips={{
-              Waiting: advise(offer),
-              Standing: "While you wait, be the neighbour and try another picture.",
+              waiting: advise(offer),
+              standing: "While you wait, be the neighbour and try another photo.",
             }}
             onFollow={onFollow}
           />
@@ -238,7 +239,7 @@ interface LockProps {
   onOffer(offer: Offer): void;
 }
 
-/** From a picture to an agreement: finds the older pictures that the contract asks for. */
+/** From a photo to an agreement: finds the older photos that the contract asks for. */
 function Lock({ world, visit, isForest, onOffer }: LockProps) {
   const [status, setStatus] = useState<string>();
   const [problem, setProblem] = useState<string>();
@@ -250,7 +251,7 @@ function Lock({ world, visit, isForest, onOffer }: LockProps) {
 
   const prepare = async () => {
     setProblem(undefined);
-    setStatus("Looking for older pictures…");
+    setStatus("Looking for older photos…");
     try {
       const offer = await findGround(world, visit, setStatus);
       if (isHere.current) onOffer(offer);
@@ -271,17 +272,17 @@ function Lock({ world, visit, isForest, onOffer }: LockProps) {
 }
 
 function advise({ first, seen }: Offer & { seen: string }): string {
-  if (first === seen) return `Show the picture that you looked at: ${date(seen)}.`;
-  return `Show the picture of ${date(first)}. With the one that you looked at, of ${date(seen)}, the money could not move yet.`;
+  if (first === seen) return `Show the photo that you looked at: ${date(seen)}.`;
+  return `Show the photo of ${date(first)}. The one that you looked at, of ${date(seen)}, is too recent: the money could not move yet.`;
 }
 
 function sentence(clear: number, forest: number): string {
   if (clear < 0.9) {
-    return "Clouds, shadows or something unknown hide a part of this land. The contract gives no answer: try another day.";
+    return "Clouds, shadows or something unknown hide a part of this land. The contract does not guess: try another day.";
   }
   if (forest >= 0.9) {
     return "A dense forest. If it was one in three earlier years too, a fund can lock money for it.";
   }
-  if (forest >= 0.7) return "Mostly forest, but an agreement can only start from 90 %.";
-  return "The contract does not call this a forest. Its rule knows dense forests in leaf. It misses open woodland and dry forests.";
+  if (forest >= 0.7) return "Mostly dense forest, but an agreement can only start from 90 %.";
+  return "The contract does not call this a dense forest. It misses open woodland, dry forests, and trees without leaves.";
 }

@@ -2,8 +2,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { OpenPicture, Parcel, Reading, World } from "../lib/world";
 import { explain, explorer, percent, short, vegetation } from "../lib/words";
 import { Contract, DeliveredMap } from "./Grids";
+import { kind } from "./Sheet";
 
-/** What two readers see on the same land: the map that comes with the picture, and the contract. */
+/** What two readers see on the same land: the map that comes with the photo, and the contract. */
 export function Result({
   world,
   answer,
@@ -28,7 +29,7 @@ export function Result({
   const { width, column, row } = parcel;
   const total = pixels.length;
   const clear = pixels.filter((pixel) => pixel.clear).length;
-  const forest = pixels.filter((pixel) => pixel.clear && pixel.forest).length;
+  const forest = pixels.filter((pixel) => kind(pixel) === "forest").length;
   const reader = milliseconds === undefined ? "your browser" : "the contract";
   return (
     <>
@@ -36,18 +37,19 @@ export function Result({
         <figure>
           <DeliveredMap classes={classes} width={width} />
           <figcaption>
-            <b>{vegetation(classes)} %</b> vegetation, says the map delivered with the picture
+            <b>{vegetation(classes)} %</b> vegetation, says the map delivered with the photo
           </figcaption>
         </figure>
         <figure>
           <Contract pixels={pixels} width={width} column={column} row={row} />
           <figcaption>
-            {clear * 10 >= total * 9 ? (
+            {clear * 2 >= total ? (
               <>
-                <b className={forest * 10 >= total * 7 ? "is-forest" : "is-lost"}>
-                  {percent(forest, total)} %
+                <b className={forest * 10 >= clear * 7 ? "is-forest" : "is-lost"}>
+                  {percent(forest, clear)} %
                 </b>{" "}
-                forest, reads {reader}
+                dense forest{clear < total && `, in the ${percent(clear, total)} % that it sees`},
+                reads {reader}
               </>
             ) : (
               <>

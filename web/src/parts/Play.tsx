@@ -14,43 +14,45 @@ interface Story {
 
 const STORIES: Story[] = [
   {
-    id: "standing",
-    title: "The forest stands",
-    text: "The village brings a picture. The contract sees the forest and pays.",
-    tips: {
-      Waiting: "Be the village and show the picture of 22 Aug.",
-      Standing:
-        "While you wait, be the neighbour: clouds hide the land on 4 Oct. Try that picture.",
-    },
-  },
-  {
-    id: "lost",
-    title: "The forest is gone",
-    text: "Someone brings a picture. The contract freezes the money, then sends it back.",
-    tips: {
-      Waiting: "Be the neighbour and show the picture of 22 Aug.",
-      Alert: "While you wait, be the village and try to answer with the picture of 4 Sept.",
-    },
-  },
-  {
     id: "cut",
     title: "Only the good photo",
-    text: "The village shows a picture taken before the trees were cut. A neighbour shows the next one.",
+    text: "The village shows a photo taken before the trees were cut. A neighbour shows the next one.",
     tips: {
-      Waiting: "Be the village and show the good photo, 4 Sept 2025.",
-      Standing: "Now be the neighbour and show the picture of 22 Aug 2026.",
-      Alert: "While you wait, be the village and try to answer with the picture of 4 Sept 2026.",
+      waiting: "Be the village and show the good photo, 4 Sept 2025.",
+      standing: "Now be the neighbour and show the photo of 16 July 2026, before time runs out.",
+      alert: "While you wait, be the village and try to answer with the photo of 31 July 2026.",
+    },
+  },
+  {
+    id: "rain",
+    title: "Clouds for months",
+    text: "Two parcels, and a period that ends in the rainy season. Photos are white: the radar helps.",
+    tips: {
+      waiting: "Be the village. Show the photo of 17 Jan 2026, then the radar of the same months.",
+      standing:
+        "The radar vouches for one parcel only. Be the neighbour and show the photo of 12 Aug 2025.",
+      alert:
+        "The village will be paid for the parcel that stands, and can be paid first. The other one must wait, in case someone answers.",
     },
   },
   {
     id: "haze",
     title: "A hazy last day",
-    text: "Haze hides the forest and a neighbour objects. The village answers with the next picture.",
+    text: "Haze hides the forest and a neighbour objects. The village answers with the next photo.",
     tips: {
-      Waiting: "Be the neighbour and show the picture of 16 July.",
-      Alert:
-        "Be the village and answer with the picture of 31 July. The period is over, but a picture of the next 30 days can still answer.",
-      Standing: "The answer counts: the money is not frozen any more.",
+      waiting: "Be the neighbour and show the photo of 16 July.",
+      alert:
+        "Be the village and answer with the photo of 31 July. The period is over, but a photo of the next 30 days can still answer.",
+      standing: "The answer counts: the loss is forgotten.",
+    },
+  },
+  {
+    id: "standing",
+    title: "The forest stands",
+    text: "The village brings a photo of the last weeks. The contract sees the forest and pays.",
+    tips: {
+      waiting: "Be the village and show the photo of 22 Aug.",
+      standing: "While you wait, be the neighbour: clouds hide the land on 4 Oct. Try that photo.",
     },
   },
 ];
@@ -58,7 +60,7 @@ const STORIES: Story[] = [
 interface Props {
   world: World;
   chosen: Chosen;
-  onFollow(played: Played): void;
+  onFollow(played: Played, screen: "fund" | "village"): void;
 }
 
 export function Play({ world, chosen, onFollow }: Props) {
@@ -69,7 +71,12 @@ export function Play({ world, chosen, onFollow }: Props) {
     world.places.find((place) =>
       own ? place.area === chosen.area && place.id !== "lost" : place.id === story,
     ) ?? world.place("cut");
-  const parcel = own ? chosen.parcel : world.parcel(place);
+  const ground = () => {
+    if (own) return world.ground(place, [chosen.parcel]);
+    if (story !== "rain") return world.ground(place, [world.parcel(place)]);
+    const land = world.radarPlaces.map((id) => world.parcel(world.place(id)));
+    return world.ground(place, land, { names: ["west", "east"], hasRadar: true });
+  };
 
   return (
     <section id="play">
@@ -77,11 +84,11 @@ export function Play({ world, chosen, onFollow }: Props) {
         <h2>Play an agreement</h2>
         <p className="lead">
           You are the fund, the village and the neighbour. Only the money is fake: the contract, the
-          pictures and the transactions are real, and each one has a public link. One test account
-          sends them all for you, since the contract does not care who brings a picture.
+          images and the transactions are real, and each one has a public link. Test accounts send
+          them for you, since the contract does not care who brings an image.
         </p>
         <p>
-          A story takes two minutes. In a hurry? <a href="#follow">See four that are over</a>.
+          A story takes three minutes. In a hurry? <a href="#follow">See five that are over</a>.
         </p>
       </div>
       <div className="body">
@@ -107,7 +114,7 @@ export function Play({ world, chosen, onFollow }: Props) {
         <Board
           key={own ? "own" : place.id}
           world={world}
-          ground={world.ground(place, parcel)}
+          ground={ground()}
           tips={STORIES.find(({ id }) => id === story)?.tips}
           onFollow={onFollow}
         />

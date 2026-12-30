@@ -46,7 +46,8 @@ const contracts = openContracts(
   await openAccount(),
 );
 const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
-const ids = option("agreement") ? [option("agreement")] : readJson("deployments/watched.json");
+const watched = readJson("deployments/watched.json").map(({ agreement }) => agreement);
+const ids = option("agreement") ? [option("agreement")] : watched;
 for (const id of ids) {
   try {
     await watch(fromHex(id));

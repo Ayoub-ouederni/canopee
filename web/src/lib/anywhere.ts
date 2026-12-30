@@ -16,13 +16,15 @@ import { addCertificate, keyId } from "../../../sdk/evidence.js";
 import { askFriendbot } from "../../../sdk/network.js";
 import { fit, hasLeaves, IMAGE, isMidSeason, middle } from "../../../sdk/place.js";
 import { FILES, readReceipt } from "../../../sdk/prover.js";
-import { date } from "./words";
+import { ANSWER_DAYS, FOREST, judge, PROOF_DAYS, usualOf } from "../../../sdk/rule.js";
+import { date, today } from "./words";
 import {
   bytes,
   json,
   type Ground,
   type OpenPicture,
   type Parcel,
+  type Pixel,
   type Rectangle,
   type View,
   type World,
@@ -48,20 +50,22 @@ export interface Candidate {
 
 export type Certified = OpenPicture & { certificate: Uint8Array };
 
-/** Years of pictures, before the one of the visitor, that must show a forest. */
+/** Years of photos, before the one of the visitor, that must show a forest. */
 const REFERENCES = 3;
 /** One year without forest can be bad luck, or a recent loss. Several cannot. */
 const BARE = 3;
-/** Days during which the contract waits for an answer to a loss, and for its publication. */
+/** The contract waits for the photos of the 30 days that follow a period, and for their publication. */
 const WAIT = 36;
+/** Pixels of the land that must be a dense forest on each reference. The contract asks for 90 %. */
+const DENSE = 0.95;
 
-/** An agreement to offer, and the picture that brings the visitor to its end without a long wait. */
+/** An agreement to offer, and the photo that brings the visitor to its end without a long wait. */
 export interface Offer {
   ground: Ground;
   first: string;
 }
 
-/** The first year with three earlier years of pictures. */
+/** The first year with three earlier years of photos. */
 const FIRST_YEAR = "2021";
 
 /** What the page shows of a place while it looks for a picture, then with it. */
@@ -130,16 +134,26 @@ export async function* open(
 }
 
 /**
- * Everything that an agreement about this land needs: it runs over the year of the picture that the
- * visitor has seen, and starts from pictures of three earlier years on which the land is a forest.
+ * Everything that an agreement about this land needs. Its period ends a few weeks after the photo that
+ * the visitor has seen, or as late as possible if the money must move now, and it starts from photos
+ * of three earlier years on which the land is a forest.
  */
 export async function findGround(
   world: World,
   { parcel, area, archive, days, chosen, picture, image }: Visit,
   tell: (status: string) => void,
 ): Promise<Offer> {
+  const { latitude } = middle(parcel);
+  // Outside of the tropics, most trees lose their leaves: a loss then only counts in some seasons.
+  const evergreen = Math.abs(latitude) < 24;
   const seen = chosen!.day;
-  const year = Number(seen.slice(0, 4));
+  // The period is already over, so that the money can move without waiting for a year.
+  const latest = daysAfter(today(), -WAIT);
+  const end = [daysAfter(seen, ANSWER_DAYS), latest].sort()[0]!;
+  const year = Number([seen, end].sort()[0]!.slice(0, 4));
+  // A period lasts a year at most.
+  const start = [`${year}0101`, daysAfter(end, -365)].sort()[1]!;
+
   const products = new Map(days.map(({ day, product }) => [day, product]));
   const pictures = new Map<string, Promise<OpenPicture>>();
   const views = new Map<string, View>();
@@ -150,9 +164,10 @@ export async function findGround(
   products.set(seen, chosen!.product);
   keep(seen, picture!, image);
 
+  const look = (picture: OpenPicture) => world.look(picture, parcel).pixels;
   const share = (picture: OpenPicture) => {
-    const { pixels } = world.look(picture, parcel);
-    return pixels.filter(({ clear, forest }) => clear && forest).length / pixels.length;
+    const pixels = look(picture);
+    return pixels.filter(({ clear, index }) => clear && index >= FOREST).length / pixels.length;
   };
   const fetch = async (candidate: Candidate, question: string) => {
     tell(`${question} ${date(candidate.day)}?`);
@@ -162,19 +177,19 @@ export async function findGround(
     });
   };
 
-  const { latitude } = middle(parcel);
   const references: string[] = [];
-  const isInSeason = (day: string) => references.some((other) => isSameSeason(day, other));
+  const opened: Pixel[][] = [];
+  const isInSeason = (day: string) =>
+    evergreen || references.some((other) => isSameSeason(day, other));
   let bare = 0;
   for (let before = year - 1; references.length < REFERENCES; before--) {
     const older = archive.filter(({ day }) => day < `${before + 1}`);
     if (!older.length) break;
-    // The contract only believes a loss in the season of a reference. The last reference must be of
-    // the season of the visitor, if none is yet.
+    // The last reference must be of the season of the visitor, if none is yet.
     const isLast = references.length === REFERENCES - 1 && !isInSeason(seen);
     const cost = (candidate: Candidate) =>
       rank(candidate) +
-      (isSameSeason(seen, candidate.day) ? 0 : 40) +
+      (evergreen || isSameSeason(seen, candidate.day) ? 0 : 40) +
       (isMidSeason(latitude, candidate.day) ? 0 : 10);
     const best = older
       .filter(({ day }) => day.startsWith(String(before)) && (!isLast || isSameSeason(seen, day)))
@@ -183,9 +198,10 @@ export async function findGround(
       const found = await fetch(candidate, "Was it a forest on");
       if (!found) continue;
       const forest = share(found.picture);
-      if (forest >= 0.97) {
+      if (forest >= DENSE) {
         keep(candidate.day, found.picture);
         references.unshift(candidate.day);
+        opened.unshift(look(found.picture));
         break;
       }
       if (forest >= 0.9) continue;
@@ -194,35 +210,50 @@ export async function findGround(
       }
       break;
     }
+    if (references.length === 0) {
+      throw new Error(
+        `The contract wants to see a dense forest in ${before}, the year before the agreement, and no clear photo shows it. Choose a photo of another year.`,
+      );
+    }
   }
   if (references.length < REFERENCES) {
     throw new Error(
-      `An agreement needs clear pictures of a dense forest in three years before ${year}, one of them at this time of the year. Choose another picture.`,
+      `An agreement needs clear photos of a dense forest in three years before ${year}, one of them at this time of the year. Choose another photo.`,
     );
   }
-  // The period is already over, so that the money can move without waiting for a year. It ends in
-  // the season of a reference, as the contract asks.
-  let lastDay = [`${year}1231`, yesterday()].sort()[0]!;
+  let lastDay = end;
   while (!isInSeason(lastDay)) lastDay = daysAfter(lastDay, -1);
 
-  // A loss ends the agreement if it is in season, and too old for new pictures to answer it.
-  const isFinal = (day: string) => day <= daysAfter(today(), -WAIT) && isInSeason(day);
+  const usual = usualOf(opened);
+  const isGone = (picture: OpenPicture) => {
+    const views = look(picture).map((pixel, i) => judge(usual[i]!, pixel));
+    return views.filter((view) => view === "gone").length > 0.2 * views.length;
+  };
+  // A loss only counts during the period. After it, a photo can still show that the forest stands.
+  const counts = (day: string, isLoss: boolean) =>
+    isLoss
+      ? day <= lastDay && isInSeason(day)
+      : day > daysAfter(lastDay, -PROOF_DAYS) && day <= daysAfter(lastDay, ANSWER_DAYS);
+  const wasGone = isGone(picture!);
   let first = seen;
-  if (share(picture!) < 0.7 && !isFinal(first)) {
-    const others = days.filter(({ day }) => day.startsWith(String(year)) && isFinal(day));
+  if (!counts(seen, wasGone)) {
+    const others = archive.filter(({ day }) => day >= start && counts(day, wasGone));
+    const question = wasGone ? "Was it already lost on" : "Was it still there on";
     for (const candidate of others.toSorted((a, b) => rank(a) - rank(b)).slice(0, TRIES)) {
-      const found = await fetch(candidate, "Was it already lost on");
+      const found = await fetch(candidate, question);
       if (!found) continue;
+      products.set(candidate.day, candidate.product);
       keep(candidate.day, found.picture);
-      if (share(found.picture) < 0.7) first = candidate.day;
+      if (isGone(found.picture) === wasGone) first = candidate.day;
       break;
     }
   }
 
   const ground: Ground = {
-    parcel,
+    land: [parcel],
     references,
-    period: [Number(`${year}0101`), Number(lastDay)],
+    period: [Number(start), Number(lastDay)],
+    evergreen,
     days: [...products.keys()].sort(),
     async open(day) {
       const known = pictures.get(day);
@@ -266,10 +297,6 @@ function choose(archive: Candidate[], year?: string): Candidate[] {
   return chosen.sort((a, b) => b.day.localeCompare(a.day));
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10).replaceAll("-", "");
-}
-
 function yesterday(): string {
   return daysAfter(today(), -1);
 }
@@ -279,16 +306,24 @@ function rank({ clouds }: Candidate): number {
   return Math.max(clouds, 10);
 }
 
-/** Whether clouds hide the parcel. Only the smallest file of the picture is needed for that. */
-async function isClear(world: World, { product }: Candidate, parcel: Parcel): Promise<boolean> {
+/**
+ * Whether no cloud hides the parcel, or most of it. Only the smallest file of the photo is needed for
+ * that.
+ */
+export async function isClear(
+  world: World,
+  { product }: Candidate,
+  parcel: Parcel,
+  share = 0.95,
+): Promise<boolean> {
   const { classes } = await fileUrls(product, json);
   const pack = world.prover.cutFile("classes", await bytes(classes), [parcel]);
   const seen = [...world.prover.classes(pack, parcel)];
-  return seen.filter((value) => CLEAR.includes(value)).length >= 0.95 * seen.length;
+  return seen.filter((value) => CLEAR.includes(value)).length >= share * seen.length;
 }
 
 /** Downloads a picture, checks it against its signed receipt, and keeps the pieces of an area. */
-async function download(
+export async function download(
   world: World,
   product: string,
   area: Rectangle,

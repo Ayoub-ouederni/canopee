@@ -37,11 +37,11 @@ export function Cheats({ world }: { world: World }) {
       <div className="intro">
         <h2>Try to cheat</h2>
         <p className="lead">
-          Six ways to get paid for a forest that is not there. The contract answers each one with
+          Eight ways to get paid for a forest that is not there. The contracts answer each one with
           the name of the problem.
         </p>
         <button className="main" onClick={() => CHEATS.forEach(({ id }) => void ask(id))}>
-          Try all six
+          Try all eight
         </button>
       </div>
       <div className="body">

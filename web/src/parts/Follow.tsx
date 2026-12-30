@@ -1,189 +1,66 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { follow, type Agreement, type Played } from "../lib/game";
+import { useEffect, useState } from "react";
+import { useAgreement, type Subject } from "../lib/following";
 import type { World } from "../lib/world";
-import { date, explain, explorer, percent, short } from "../lib/words";
-import { TransactionLink } from "./Journal";
-import { Money } from "./Money";
-import { Thumb } from "./Thumb";
-
-const TITLES: Record<string, string> = {
-  standing: "Forest that stands",
-  lost: "Forest that is gone",
-  cut: "Good photo, then the next one",
-  haze: "Haze, then a clear day",
-};
-
-const STATES = {
-  Waiting: "Waiting for a clear picture of the period.",
-  Standing: "The forest was seen. The village will be paid if nobody shows a loss.",
-  Alert: "A loss was seen. The money is frozen while the village can answer.",
-  Paid: "Closed. The forest stood and the village was paid.",
-  Lost: "Closed. The forest was lost and the rest of the money went back to the fund.",
-  Refunded: "Closed. Nobody brought a clear picture and the money went back to the fund.",
-};
+import { Fund } from "./Fund";
+import { Village } from "./Village";
 
 interface Props {
   world: World;
-  /** The agreement that the visitor just played. */
-  own?: Played;
+  subjects: Subject[];
 }
 
-export function Follow({ world, own }: Props) {
-  const { stories } = world.deployment;
-  const [id, setId] = useState(stories[0]!.agreement);
-  const [agreement, setAgreement] = useState<Agreement>();
-  const [problem, setProblem] = useState<string>();
-
+/** One agreement on two screens: the one of the fund, and the phone of the village. */
+export function Follow({ world, subjects }: Props) {
+  const own = subjects.find(({ copy }) => copy);
+  const [id, setId] = useState(subjects.at(-1)!.id);
   useEffect(() => {
     if (own) setId(own.id);
-  }, [own]);
-
-  useEffect(() => {
-    let current = true;
-    setAgreement(undefined);
-    setProblem(undefined);
-    follow(world, id, own?.id === id ? own.contract : undefined).then(
-      (agreement) => current && setAgreement(agreement),
-      (error) => current && setProblem(explain(error).text),
-    );
-    return () => void (current = false);
-  }, [world, id, own]);
-
-  const view = (day: string) =>
-    own?.id === id ? own.ground.view(day) : world.view(agreement!.parcel, day);
-  // In order: creation, one per picture, settlement.
-  const transactions =
-    own?.id === id
-      ? own.transactions
-      : stories
-          .find((story) => story.agreement === id)!
-          .steps.slice(1)
-          .map(({ transaction }) => transaction);
+  }, [own?.id]);
+  const subject = subjects.find((subject) => subject.id === id) ?? subjects[0]!;
+  const { agreement, problem, refresh } = useAgreement(world, subject);
+  const link = [subject.id, subject.copy].filter(Boolean).join("/");
   return (
     <section id="follow">
       <div className="intro">
-        <h2>Follow the money</h2>
+        <h2>Two people watch the same forest</h2>
         <p className="lead">
-          You gave to the fund. Where is your money, what did the contract see, and which
-          transaction proves it? This page reads the answers on the network, not from the fund.
+          The fund asks: where is my money, and what proves it? The village asks: is everything
+          fine, and do I have to do something? The same contract answers both.
+        </p>
+        <p>
+          Every day, a robot looks at the new photos of the agreements that run now, for free, and
+          sends those that count. Anyone can run the same robot.
         </p>
       </div>
       <div className="body">
         <div className="places" role="group" aria-label="Agreements">
-          {stories.map((story) => (
-            <button
-              key={story.agreement}
-              aria-pressed={id === story.agreement}
-              onClick={() => setId(story.agreement)}
-            >
-              {TITLES[story.parcel]}
+          {subjects.map((other) => (
+            <button key={other.id} aria-pressed={other === subject} onClick={() => setId(other.id)}>
+              {other.title}
             </button>
           ))}
-          {own && (
-            <button aria-pressed={id === own.id} onClick={() => setId(own.id)}>
-              The one you played
-            </button>
-          )}
         </div>
         {problem && <p className="problem">{problem}</p>}
-        {!agreement && !problem && <p>Reading the agreement on the network…</p>}
+        {!agreement && !problem && <p role="status">Reading the agreement on the network…</p>}
         {agreement && (
-          <>
-            <Money {...agreement} />
-            <p className="verdict">{STATES[agreement.status]}</p>
-            <ol className="timeline">
-              <Entry
-                title={`${(agreement.amount + agreement.bounty).toLocaleString("en")} dollars locked`}
-                transaction={transactions[0]}
-                picture={
-                  <Thumb parcel={agreement.parcel} view={view(agreement.references.at(-1)!)} />
-                }
-              >
-                Forest on the pictures of {agreement.references.map(date).join(", ")}. The village
-                got {agreement.advance} in advance, and keeps it.
-              </Entry>
-              {agreement.verdicts.map((verdict, i) => (
-                <Entry
-                  key={verdict.acquired_on}
-                  title={`Picture of ${date(verdict.acquired_on)}`}
-                  transaction={transactions[1 + i]}
-                  picture={
-                    <Thumb parcel={agreement.parcel} view={view(String(verdict.acquired_on))} />
-                  }
-                >
-                  The contract sees{" "}
-                  <b className={verdict.is_standing ? "is-forest" : "is-lost"}>
-                    {percent(verdict.forest, verdict.expected)} %
-                  </b>{" "}
-                  of the forest: {verdict.forest} of {verdict.expected} pixels.
-                </Entry>
-              ))}
-              {transactions.length > 1 + agreement.verdicts.length && (
-                <Entry
-                  title="Money sent"
-                  transaction={transactions.at(-1)}
-                  picture={<Sent agreement={agreement} />}
-                >
-                  {agreement.status === "Paid"
-                    ? "The village received the rest."
-                    : `The fund got the rest back. The ${agreement.informer ?? "neighbour"} brought the picture that proved the loss, and earned the bounty.`}
-                </Entry>
-              )}
-            </ol>
-            <p className="source">
-              Agreement <code>{short(agreement.id)}</code> in contract{" "}
-              <a href={explorer.contract(agreement.contract)}>{short(agreement.contract)}</a>, about
-              the period from {date(agreement.period[0])} to {date(agreement.period[1])}.
-            </p>
-          </>
+          <div className="two">
+            <div>
+              <p className="screen-name">
+                The fund <a href={`#fund/${link}`}>Open this screen</a>
+              </p>
+              <Fund subject={subject} agreement={agreement} />
+            </div>
+            <div>
+              <p className="screen-name">
+                The village <a href={`#village/${link}`}>Open this screen</a>
+              </p>
+              <div className="phone">
+                <Village world={world} subject={subject} agreement={agreement} onSent={refresh} />
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </section>
-  );
-}
-
-/** The last transfer, drawn with the colours of the money bar. */
-function Sent({ agreement }: { agreement: Agreement }) {
-  const { amount, advance, bounty, status, informer = "neighbour" } = agreement;
-  const rest = amount - advance;
-  const [first, second] =
-    status === "Paid"
-      ? [
-          { to: "village", sum: rest },
-          { to: "fund", sum: bounty },
-        ]
-      : [
-          { to: "fund", sum: rest },
-          { to: informer, sum: bounty },
-        ];
-  return (
-    <dl className="thumb sent">
-      {[first!, second!].map(({ to, sum }) => (
-        <div key={to} className={to}>
-          <dt>{to}</dt>
-          <dd>+{sum}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-interface EntryProps {
-  title: string;
-  transaction?: string;
-  picture: ReactNode;
-  children: ReactNode;
-}
-
-function Entry({ title, transaction, picture, children }: EntryProps) {
-  return (
-    <li>
-      {picture}
-      <div>
-        <h3>{title}</h3>
-        <p>{children}</p>
-        {transaction && <TransactionLink hash={transaction} />}
-      </div>
-    </li>
   );
 }

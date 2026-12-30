@@ -73,7 +73,8 @@ impl Story {
     /// 1,000 dollars for the community, 200 of them in advance, and 50 for whoever proves a loss.
     fn terms(&self, land: &[(u32, u32)], references: &[u32], period: (u32, u32)) -> Terms {
         let land = Vec::from_iter(&self.env, land.iter().map(|place| self.parcel(*place)));
-        let names = land.iter().map(|parcel| self.references(&parcel, references)).last().unwrap();
+        let names =
+            land.iter().map(|parcel| self.references(&parcel, references)).next_back().unwrap();
         Terms {
             payer: self.fund.clone(),
             beneficiary: self.village.clone(),

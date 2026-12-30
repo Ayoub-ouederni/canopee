@@ -5,7 +5,7 @@
 import crypto from "node:crypto";
 import { Keypair, xdr } from "@stellar/stellar-sdk";
 import { buildEvidence, buildRadarEvidence, pictureOf, toHex } from "../sdk/evidence.js";
-import { askFriendbot, deploy } from "../sdk/network.js";
+import { askFriendbot } from "../sdk/network.js";
 import { prover } from "./copernicus.mjs";
 import { bring, bringRadar } from "./pictures.mjs";
 import {
@@ -110,12 +110,9 @@ const cheating = play(["standing"], async (story) => {
     const evidence = buildRadarEvidence(image, "vh", image.bands.vh.parts[0]);
     return { evidence, parcel: here.parcel };
   };
-  // The usual contract already read these images, and would not even look: this copy knows nothing.
-  const { wasm_hash } = deployment.radar;
-  const keys = deployment.reader.address;
-  const { address: copy } = await deploy(options, wasm_hash, { keys }, story.village.keypair);
+  // The usual contract already read these images, and would not even look: this one knows nothing.
   const { radar } = openContracts(
-    { ...deployment, radar: { address: copy } },
+    { ...deployment, radar: deployment.empty_radar },
     options,
     story.village.keypair,
   );
@@ -204,8 +201,9 @@ async function play(names, script, changes = {}) {
     }),
   );
   const steps = [];
-  const note = (what, { hash, fee }) =>
-    steps.push({ what, transaction: hash, fee: fee && `${(fee / 1e7).toFixed(2)} XLM` });
+  /** @param step `{ kind, who, plot, day }`: what the web page needs to tell the story */
+  const note = (what, { hash, fee }, step) =>
+    steps.push({ ...step, what, transaction: hash, fee: fee && `${(fee / 1e7).toFixed(2)} XLM` });
   /** Has the contract read the pictures that a place needs, if it did not already. */
   const read = async (parcel, { references }) => {
     const photos = references.map((day) => photoOf(day, parcel));
@@ -215,7 +213,8 @@ async function play(names, script, changes = {}) {
 
   const { fund: payer, village } = people;
   const amount = 2_100n * DOLLAR;
-  note("mint play money", await payer.test_dollar.send("mint", { to: payer.address, amount }));
+  const minted = await payer.test_dollar.send("mint", { to: payer.address, amount });
+  note("mint play money", minted, { kind: "mint" });
   for (const parcel of land) await read(parcel, { references });
   const terms = {
     payer: payer.address,
@@ -236,7 +235,7 @@ async function play(names, script, changes = {}) {
     ...changes,
   };
   const created = await payer.agreement.send("create", { terms, nonce: BigInt(Date.now()) });
-  note("lock the money, pay the advance", created);
+  note("lock the money, pay the advance", created, { kind: "create" });
   const id = created.result;
 
   const photo = async (who, plot, day) => {
@@ -273,7 +272,8 @@ async function play(names, script, changes = {}) {
     ...people,
     async shows(who, plot, day, expected) {
       const sent = await people[who].agreement.send("submit", await photo(who, plot, day));
-      note(`${who} shows ${day}: ${check(sent, expected)}`, sent);
+      const step = { kind: "photo", who, plot, day };
+      note(`${who} shows ${day}: ${check(sent, expected)}`, sent, step);
     },
     async refused(who, plot, day, reason) {
       const call = await photo(who, plot, day);
@@ -281,7 +281,8 @@ async function play(names, script, changes = {}) {
     },
     async showsOnRadar(who, plot, expected) {
       const sent = await people[who].agreement.send("submit_radar", await radar(who, plot));
-      note(`${who} shows the radar: ${check(sent, expected)}`, sent);
+      const step = { kind: "radar", who, plot };
+      note(`${who} shows the radar: ${check(sent, expected)}`, sent, step);
     },
     async refusedOnRadar(who, plot, reason) {
       const call = await radar(who, plot);
@@ -298,7 +299,7 @@ async function play(names, script, changes = {}) {
       const { picture } = await photo(who, 0, day);
       const args = { parcel: land[0], references: terms.references, picture };
       const sent = await people[who].agreement.send("restore", args);
-      note(`${who} corrects the loss with ${day}`, sent);
+      note(`${who} corrects the loss with ${day}`, sent, { kind: "restore", who, day });
     },
     async settle(plots) {
       const { agreement } = people.neighbour;
@@ -308,7 +309,7 @@ async function play(names, script, changes = {}) {
       });
       const end = Math.max(...(await Promise.all(ends)));
       while (Date.now() / 1000 < end + 6) await new Promise((done) => setTimeout(done, 1000));
-      note("settle", await agreement.send("settle", { id, plots }));
+      note("settle", await agreement.send("settle", { id, plots }), { kind: "settle" });
     },
   });
 

@@ -173,6 +173,7 @@ footer {
   text-decoration: none;
 }
 
+.top nav a[aria-current="true"],
 .top nav a:hover {
   text-decoration: underline;
 }
@@ -249,7 +250,7 @@ footer {
 }
 
 .places button {
-  padding-inline: 0.7rem;
+  padding-inline: 0.52rem;
 }
 
 .places button + button {
@@ -608,12 +609,12 @@ figcaption b {
   background: var(--sheet);
 }
 
-.money .contract {
+.money .locked {
   background: var(--ink);
   color: var(--sheet);
 }
 
-.money.frozen .contract {
+.money.alert .locked {
   background: var(--lost);
 }
 
@@ -623,8 +624,8 @@ figcaption b {
   color: var(--sheet);
 }
 
-.money .neighbour,
-.sent .neighbour {
+.money .reporters,
+.sent .proof {
   background: var(--ochre);
 }
 
@@ -657,11 +658,11 @@ figcaption b {
 }
 
 .thumb .halo {
-  stroke-width: 0.5;
+  stroke-width: calc(0.5 * var(--line, 1));
 }
 
 .thumb .edge {
-  stroke-width: 0.28;
+  stroke-width: calc(0.28 * var(--line, 1));
 }
 
 .who {
@@ -811,7 +812,500 @@ small {
   padding: 0.25rem 0.6rem;
 }
 
-/* Follow */
+/* Rain */
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.4rem;
+}
+
+.scene {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--ink);
+}
+
+.scene.photo image {
+  filter: brightness(1.5) saturate(1.06);
+}
+
+.scene text {
+  font-size: 4px;
+  font-weight: 620;
+  fill: #fff;
+  paint-order: stroke;
+  stroke: #0b120bcc;
+  stroke-width: 1;
+}
+
+.scene.white text {
+  fill: var(--ink);
+  stroke: none;
+}
+
+.scene.white .edge {
+  stroke: var(--ink);
+}
+
+.scene .halo {
+  stroke-width: 1.1;
+}
+
+.scene .edge {
+  stroke-width: 0.55;
+}
+
+.pair figcaption {
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
+
+.pair figcaption b {
+  font-size: 1.06rem;
+  font-stretch: 100%;
+  line-height: 1.3;
+}
+
+.changes {
+  display: grid;
+  gap: 1.4rem;
+}
+
+.changes li {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0.4rem 1.4rem;
+  align-items: center;
+}
+
+.changes p {
+  grid-column: 2;
+}
+
+.changes b {
+  font-variant-numeric: tabular-nums;
+}
+
+h4 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 640;
+  line-height: 1.3;
+}
+
+.scale-bar {
+  position: relative;
+  height: 1.6rem;
+  background: var(--sheet);
+  border: 1px solid var(--ink);
+}
+
+.scale-bar span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  transition: width 0.9s cubic-bezier(0.3, 0, 0.1, 1);
+}
+
+.scale-bar .kept {
+  background: var(--forest);
+}
+
+.scale-bar .unknown {
+  background: var(--cloud);
+}
+
+/* The limit: a forest that stands stays on its left. */
+.scale-bar i {
+  position: absolute;
+  inset: -0.35rem auto -0.35rem 0;
+  width: 2px;
+  background: var(--lost);
+}
+
+.after {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 1.4rem 2.2rem;
+  padding-top: 1.8rem;
+  border-top: 1px solid var(--hair);
+}
+
+.after > div {
+  display: grid;
+  align-content: start;
+  gap: 0.8rem;
+}
+
+/* Parcels, pixel by pixel */
+
+.plots,
+.screens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem 1.4rem;
+}
+
+.screens {
+  gap: 0.6rem;
+}
+
+.plot {
+  width: 10.4rem;
+}
+
+.plot svg {
+  display: block;
+  width: 100%;
+  background: var(--sheet);
+  border: 1px solid var(--ink);
+}
+
+.plot figcaption {
+  margin-top: 0.35rem;
+  font-size: 0.82rem;
+}
+
+.plot figcaption b {
+  font-size: 0.94rem;
+  font-stretch: 100%;
+  line-height: 1.4;
+  text-transform: capitalize;
+}
+
+rect.kept {
+  fill: var(--forest);
+}
+
+rect.lost {
+  fill: var(--lost);
+}
+
+rect.unseen {
+  fill: var(--cloud);
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.counts span::before {
+  content: "";
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.3em;
+  background: var(--forest);
+}
+
+.counts .lost::before {
+  background: var(--lost);
+}
+
+.counts .unseen::before {
+  background: var(--cloud);
+}
+
+.landmap {
+  display: block;
+  width: 100%;
+  background: var(--sheet);
+  border: 1px solid var(--ink);
+}
+
+.landmap:not(.infrared) image {
+  filter: brightness(1.5) saturate(1.06);
+}
+
+.landmap .kept {
+  fill: #58d08a;
+  fill-opacity: 0.6;
+}
+
+.landmap .lost {
+  fill: #ff3f92;
+  fill-opacity: 0.8;
+}
+
+.landmap .unseen {
+  fill: none;
+}
+
+.landmap .halo,
+.landmap .edge {
+  vector-effect: non-scaling-stroke;
+}
+
+.landmap .halo {
+  stroke-width: 4px;
+}
+
+.landmap .edge {
+  stroke-width: 2px;
+}
+
+.shares {
+  display: flex;
+  gap: 2px;
+}
+
+.shares li {
+  flex: 1 1 0;
+  min-width: max-content;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.88rem;
+  color: var(--sheet);
+}
+
+.shares b {
+  font-variant-numeric: tabular-nums;
+}
+
+.shares .kept {
+  background: var(--forest);
+}
+
+.shares .lost {
+  background: var(--lost);
+}
+
+.shares .unseen {
+  background: var(--sheet);
+  color: var(--ink);
+  outline: 1px solid var(--ink);
+  outline-offset: -1px;
+}
+
+/* Fund and village */
+
+.two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 21rem;
+  gap: 2rem 3rem;
+  align-items: start;
+}
+
+.screen-name {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.7rem;
+  font-weight: 640;
+}
+
+.screen-name a {
+  font-weight: 400;
+  font-size: 0.88rem;
+}
+
+.fund-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.fund-view h3 {
+  font-size: 1.5rem;
+  font-stretch: 84%;
+}
+
+.account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 1.6rem;
+}
+
+.account .timeline {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1.1rem;
+}
+
+.account .timeline li {
+  grid-template-columns: 5.6rem minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.account .timeline .thumb {
+  width: 5.6rem;
+}
+
+.thumb.echo {
+  background: url("echo.svg") center / cover;
+}
+
+.account .sent div {
+  padding: 0.15rem 0.45rem;
+}
+
+.account .sent dt {
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+
+.account .sent dd {
+  font-size: 1rem;
+}
+
+.phone {
+  padding: 1.1rem 0.9rem 1.3rem;
+  background: var(--paper);
+  border: 0.55rem solid var(--ink);
+  border-radius: 2.2rem;
+}
+
+.village-view {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.village-view h3 {
+  font-size: 1.24rem;
+  font-stretch: 88%;
+}
+
+.languages {
+  display: flex;
+}
+
+.languages button {
+  flex: 1;
+  padding: 0.5rem 0;
+  font-size: 0.88rem;
+}
+
+.languages button + button {
+  margin-left: -1px;
+}
+
+.state {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem 1.1rem 1.2rem;
+  color: var(--sheet);
+  background: var(--forest);
+}
+
+.state h4 {
+  font-size: 1.7rem;
+  font-weight: 640;
+  font-stretch: 84%;
+  line-height: 1.05;
+}
+
+.state.alert {
+  background: var(--lost);
+}
+
+.state.closed {
+  background: var(--ink);
+}
+
+.sums {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.sums div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.2rem;
+}
+
+.sums dt {
+  font-size: 0.88rem;
+  line-height: 1.3;
+}
+
+.sums dd {
+  font-size: 1.9rem;
+  font-weight: 640;
+  font-stretch: 80%;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.scout {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.scout .main {
+  width: 100%;
+  min-height: 3rem;
+}
+
+.fund-page,
+.village-page {
+  padding-block: 1.4rem 4rem;
+}
+
+.village-page {
+  max-width: 30rem;
+}
+
+.fund-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.4rem;
+}
+
+.fund-page .fund-view {
+  padding-top: 2rem;
+  border-top: 1px solid var(--ink);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.94rem;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 0.6rem 1rem 0.6rem 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--hair);
+}
+
+thead th {
+  font-size: 0.82rem;
+  font-weight: 400;
+  color: var(--soft);
+  border-bottom-color: var(--ink);
+}
+
+tbody th {
+  font-weight: 640;
+}
+
+tbody th small {
+  display: block;
+  font-weight: 400;
+  color: var(--soft);
+}
+
+tr[aria-current="true"] th {
+  box-shadow:
+    -0.7rem 0 0 var(--paper),
+    -1rem 0 0 var(--ink);
+}
+
+table .shares li {
+  padding: 0.15rem 0.5rem;
+  font-size: 0.82rem;
+}
+
+/* Timeline */
 
 .timeline {
   display: grid;
@@ -836,23 +1330,15 @@ small {
 }
 
 .sent div {
-  padding: 0.6rem 0.8rem;
-}
-
-.sent div:first-child {
-  flex: 1;
+  padding: 0.3rem 0.7rem;
 }
 
 .sent dt {
-  font-size: 0.88rem;
-}
-
-.sent dt::first-letter {
-  text-transform: uppercase;
+  font-size: 0.82rem;
 }
 
 .sent dd {
-  font-size: 1.9rem;
+  font-size: 1.4rem;
   font-weight: 640;
   font-stretch: 80%;
   line-height: 1.1;
@@ -976,7 +1462,25 @@ small {
   font-stretch: 88%;
 }
 
+@media (max-width: 80rem) {
+  .two .account {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .two .landmap {
+    max-width: 24rem;
+  }
+}
+
 @media (max-width: 62rem) {
+  .two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .phone {
+    max-width: 24rem;
+  }
+
   .look {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1053,11 +1557,6 @@ small {
     grid-column: span 2;
   }
 
-  .timeline {
-    grid-template-columns: 1fr 1fr;
-    gap: 1.6rem 1rem;
-  }
-
   .days {
     gap: 1px;
   }
@@ -1078,8 +1577,42 @@ small {
 
   .stories,
   .table,
+  .account,
+  .pair,
+  .after,
+  .changes li,
   .cheats li {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .changes p {
+    grid-column: 1;
+  }
+
+  /* Each agreement becomes a small sheet. */
+  thead {
+    display: none;
+  }
+
+  tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 0.8rem;
+    border-bottom: 1px solid var(--hair);
+  }
+
+  th,
+  td {
+    padding: 0.15rem 0;
+    border: 0;
+  }
+
+  td:nth-of-type(2)::before {
+    content: "Paid to the village: ";
+  }
+
+  td:nth-of-type(3)::before {
+    content: "Locked: ";
   }
 
   .stories button {
@@ -1101,6 +1634,21 @@ small {
 
   .money > .empty {
     display: none;
+  }
+
+  /* The surface goes under the share when there is no room beside it. */
+  .shares li {
+    min-width: min-content;
+  }
+
+  .proofs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+
+  .proofs .thumb {
+    width: 100%;
   }
 
   .money dd {

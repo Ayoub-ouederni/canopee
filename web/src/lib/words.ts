@@ -52,7 +52,28 @@ export function toUnits(dollars: number): bigint {
 }
 
 export function toDollars(units: bigint): number {
-  return Number(units / DOLLAR);
+  return Number(units) / Number(DOLLAR);
+}
+
+/** `1,000` or `37.65`: cents only if there are some. */
+export function dollars(sum: number): string {
+  const digits = Math.abs(sum - Math.round(sum)) < 0.005 ? 0 : 2;
+  const options = { minimumFractionDigits: digits, maximumFractionDigits: digits };
+  return sum.toLocaleString("en", options);
+}
+
+/** Hectares of a number of 60 m pixels. */
+export function hectares(pixels: number): number {
+  return Math.round(pixels * 0.36);
+}
+
+/** The day of a Unix time, as `yyyymmdd`. */
+export function dayOf(time: number): string {
+  return new Date(1_000 * time).toISOString().slice(0, 10).replaceAll("-", "");
+}
+
+export function today(): string {
+  return dayOf(Date.now() / 1_000);
 }
 
 const EXPLORER = "https://stellar.expert/explorer/testnet";
@@ -64,27 +85,32 @@ export const explorer = {
 
 /** What a refusal of the contracts means, in plain words. */
 const REFUSALS: Record<string, string> = {
-  ImageModified: "The pieces of the picture do not match the fingerprint that Copernicus signed.",
+  ImageModified: "The pieces of the image do not match the fingerprint that Copernicus signed.",
   ReceiptModified: "This is not the text that Copernicus signed.",
   WrongImageTile: "These pieces show another place.",
-  MissingPiece: "A piece of the picture that covers the parcel was left out.",
-  ReceiptNeeded: "The contract does not know this picture yet and needs its receipt.",
-  UnknownKey: "Copernicus signed this picture with a key that the contract does not know yet.",
-  ParcelOnEdge: "This land is on the edge of two blocks of the picture. Move it by a few pixels.",
-  NoDecision: "Clouds hide too much of the parcel. The contract does not guess.",
-  OutsidePeriod: "This picture was not taken during the period of the agreement.",
-  NotAForest: "Less than 90 % of this land was forest on all three reference pictures.",
-  AlreadyUsed: "This picture was already brought.",
-  AlreadyReported: "This picture shows no forest either. Only a picture of the forest can answer.",
-  AlreadyAnswered: "A later picture already showed that the forest was still there.",
-  NotAnAnswer: "To answer, a picture must be taken in the 30 days that follow the loss.",
+  MissingPiece: "A piece of the image that covers the parcel was left out.",
+  ReceiptNeeded: "The contract does not know this image yet and needs its receipt.",
+  UnknownKey: "Copernicus signed this image with a key that the contract does not know yet.",
+  ParcelOnEdge: "This land is on the edge of two blocks of the photo. Move it by a few pixels.",
+  LevelMissing: "Nobody showed these radar images of this land to the contract in the last weeks.",
+  PictureNotRead: "Nobody showed this photo of this land to the contract in the last weeks.",
+  NothingToSee: "Clouds hide the land. The contract does not guess.",
+  OutsidePeriod: "This image was not taken during the period of the agreement.",
+  NotAForest: "Less than 90 % of this land was forest on all three reference photos.",
+  ReferencesTooOld:
+    "The latest reference photo is too old: it does not show that the forest is still there.",
+  NotAnAnswer: "This photo answers no known loss.",
   EndsOutOfSeason:
     "The period must end in the season of a reference: at most 30 days from its date. Otherwise nobody could show a loss at the end.",
   OutOfSeason:
     "Trees can be bare at this time of the year. A loss only counts in the season of the references: at most 30 days from the date of one of them.",
-  TooLate: "The time to bring pictures is over.",
+  TooLateForLosses: "The time to show a loss is over. Only photos of the forest can still count.",
+  TooLate: "The time to bring images is over.",
   TooEarly: "The time to answer is not over yet.",
-  AlreadySettled: "This agreement is closed.",
+  AlreadySettled: "The money of this parcel has already moved.",
+  NoRadar: "The fund and the village did not choose the radar for this agreement.",
+  ChangedOnRadar:
+    "This land changed on the radar, so the radar does not vouch for it. It does not accuse anyone either.",
 };
 
 /** The name given to everything that is not an answer of a contract. */

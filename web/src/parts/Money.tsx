@@ -1,59 +1,44 @@
 import type { Ref } from "react";
-import type { Person, Status } from "../lib/game";
+import type { Agreement, Shares } from "../lib/game";
+import { dollars } from "../lib/words";
+import type { Person } from "../lib/world";
 
 interface Props {
-  status?: Status;
-  amount?: number;
-  advance?: number;
-  bounty?: number;
-  /** Who proved the loss. */
-  informer?: Person;
+  /** Without an agreement, the money is still with the fund. */
+  agreement?: Agreement;
   ref?: Ref<HTMLDListElement>;
 }
 
-const NAMES = {
+const NAMES: Record<keyof Shares, string> = {
   fund: "Fund",
-  contract: "Locked in the contract",
+  locked: "Locked in the contract",
   village: "Village",
-  neighbour: "Neighbour",
+  reporters: "Neighbour",
 };
 
-/** Where every dollar of an agreement is. Without a status, the agreement does not exist yet. */
-export function Money(props: Props) {
-  const { status, amount = 1_000, advance = 200, bounty = 50, informer = "neighbour" } = props;
-  const total = amount + bounty;
-  const rest = amount - advance;
-  const shares = (): Partial<Record<keyof typeof NAMES, number>> => {
-    const lost = { fund: rest, village: advance, neighbour: 0 };
-    switch (status) {
-      case undefined:
-        return { fund: total };
-      case "Paid":
-        return { fund: bounty, village: amount };
-      case "Lost":
-        return { ...lost, [informer]: lost[informer] + bounty };
-      case "Refunded":
-        return { fund: rest + bounty, village: advance };
-      default:
-        return { contract: rest + bounty, village: advance };
-    }
-  };
-  const owned = shares();
+/** Where every dollar of an agreement is. */
+export function Money({ agreement, ref }: Props) {
+  const owned = agreement
+    ? withReward(agreement.now, agreement.informer)
+    : { fund: 1_050, locked: 0, village: 0, reporters: 0 };
+  const isAlert = agreement?.status === "alert";
   return (
-    <dl ref={props.ref} className={`money ${status === "Alert" ? "frozen" : ""}`}>
+    <dl ref={ref} className={isAlert ? "money alert" : "money"}>
       {Object.entries(NAMES).map(([who, name]) => {
-        const dollars = owned[who as keyof typeof NAMES] ?? 0;
+        const sum = owned[who as keyof Shares];
         return (
-          <div
-            key={who}
-            className={`${who} ${dollars ? "" : "empty"}`}
-            style={{ flexGrow: dollars }}
-          >
-            <dt>{who === "contract" && status === "Alert" ? "Frozen in the contract" : name}</dt>
-            <dd>{dollars.toLocaleString("en")}</dd>
+          <div key={who} className={`${who} ${sum ? "" : "empty"}`} style={{ flexGrow: sum }}>
+            <dt>{name}</dt>
+            <dd>{dollars(sum)}</dd>
           </div>
         );
       })}
     </dl>
   );
+}
+
+/** Anyone can earn the bounty, the village and the fund too. */
+export function withReward(shares: Shares, informer?: Person): Shares {
+  if (informer !== "village" && informer !== "fund") return shares;
+  return { ...shares, [informer]: shares[informer] + shares.reporters, reporters: 0 };
 }

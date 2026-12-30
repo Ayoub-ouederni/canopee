@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { Pixel } from "../lib/world";
 import { CLASSES } from "../lib/words";
+import { FOREST } from "../../../sdk/rule.js";
 import { kind } from "./Sheet";
 
-/** The map that comes with the picture: nine 20 m pixels for each pixel of the parcel. */
+/** The map that comes with the photo: nine 20 m pixels for each pixel of the parcel. */
 export function DeliveredMap({ classes, width }: { classes: number[]; width: number }) {
   const side = width * 3;
   const names = [...new Set(classes)].map((value) => CLASSES[value]);
@@ -11,7 +12,7 @@ export function DeliveredMap({ classes, width }: { classes: number[]; width: num
     <svg
       viewBox={`0 0 ${side} ${side}`}
       role="img"
-      aria-label={`Map delivered with the picture: ${names.join(", ")}`}
+      aria-label={`Map delivered with the photo: ${names.join(", ")}`}
     >
       {classes.map((value, i) => (
         <rect
@@ -43,7 +44,7 @@ export function Contract({ pixels, width, column, row }: Props) {
       <svg
         viewBox={`0 0 ${width} ${pixels.length / width}`}
         role="img"
-        aria-label={`${pixels.filter((pixel) => pixel.clear && pixel.forest).length} forest pixels out of ${pixels.length}`}
+        aria-label={`${pixels.filter((pixel) => kind(pixel) === "forest").length} forest pixels out of ${pixels.length}`}
         onPointerLeave={() => setAt(undefined)}
       >
         {pixels.map((pixel, i) => (
@@ -68,11 +69,12 @@ export function Contract({ pixels, width, column, row }: Props) {
 function Values({ pixel, column, row }: { pixel: Pixel; column: number; row: number }) {
   // Sentinel-2 adds 1000 to every value.
   const [near, short] = [pixel.near - 1000, pixel.short - 1000];
-  const index = near + short > 0 ? (near - short) / (near + short) : 0;
   return (
     <p className="values">
-      Pixel {column}, {row}: near infrared {near}, short-wave infrared {short}. Index{" "}
-      {index.toFixed(2)}, forest above 0.45.
+      Pixel {column}, {row}: near infrared {near}, short-wave infrared {short}.{" "}
+      {pixel.clear
+        ? `Index ${pixel.index} of 200, dense forest from ${FOREST}.`
+        : "Hidden, so it does not count."}
     </p>
   );
 }

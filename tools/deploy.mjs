@@ -57,6 +57,8 @@ if (option("only") === "agreement") {
 
 deployment.reader = await install("reader", { admin: account.publicKey(), key_delay: KEY_DELAY });
 deployment.radar = await install("radar", { keys: deployment.reader.address });
+// The same contract, which nobody shows anything to: the web page tries to cheat it.
+deployment.empty_radar = await install("radar", { keys: deployment.reader.address });
 deployment.agreement = await agreement();
 deployment.test_dollar = await install("test_dollar", null);
 

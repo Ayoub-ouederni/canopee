@@ -1,12 +1,12 @@
-import type { Step } from "../lib/game";
+import type { Entry } from "../lib/game";
 import { explorer, NO_ANSWER, short } from "../lib/words";
 
 /** What happened, with the public transaction of each step. */
-export function Journal({ steps }: { steps: Step[] }) {
-  if (steps.length === 0) return null;
+export function Journal({ entries }: { entries: Entry[] }) {
+  if (entries.length === 0) return null;
   return (
     <ol className="journal" aria-live="polite">
-      {steps.map(({ what, state, transaction, refusal }) => (
+      {entries.map(({ what, state, transaction, refusal }) => (
         <li key={what} className={state}>
           <span>{what}</span>
           {transaction && <TransactionLink hash={transaction} />}

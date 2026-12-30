@@ -1,12 +1,13 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { fit } from "../../../sdk/place.js";
+import { FOREST } from "../../../sdk/rule.js";
 import type { Parcel, Pixel, Place, Rectangle } from "../lib/world";
 
 const KILOMETRE = 1_000 / 60;
 
 interface Props {
   area: Rectangle;
-  /** Address of the picture of the area. */
+  /** Address of the image of the area. */
   image: string;
   parcel: Parcel;
   pixels?: Pixel[];
@@ -17,7 +18,7 @@ interface Props {
   onMove(parcel: Parcel, place?: string): void;
 }
 
-/** The satellite picture as a map. One unit of the drawing is one 60 m pixel. */
+/** The satellite image as a map. One unit of the drawing is one 60 m pixel. */
 export function Sheet({ area, image, parcel, pixels, places = [], labels = {}, onMove }: Props) {
   const drawing = useRef<SVGSVGElement>(null);
   const grip = useRef<{ x: number; y: number }>(undefined);
@@ -78,7 +79,7 @@ export function Sheet({ area, image, parcel, pixels, places = [], labels = {}, o
       className="sheet"
       viewBox={`-0.4 -0.4 ${area.width + 0.8} ${area.height + 0.8}`}
       role="group"
-      aria-label="Satellite picture of 7.7 by 7.7 kilometres"
+      aria-label="Satellite image of 7.7 by 7.7 kilometres"
     >
       <image href={image} width={area.width} height={area.height} preserveAspectRatio="none" />
       <rect className="neatline" width={area.width} height={area.height} />
@@ -149,6 +150,7 @@ export function Sheet({ area, image, parcel, pixels, places = [], labels = {}, o
   );
 }
 
-export function kind({ clear, forest }: Pixel): "cloud" | "forest" | "lost" {
-  return clear ? (forest ? "forest" : "lost") : "cloud";
+/** What a pixel looks like on one photo. An agreement then compares it with older ones. */
+export function kind({ clear, index }: Pixel): "cloud" | "forest" | "lost" {
+  return clear ? (index >= FOREST ? "forest" : "lost") : "cloud";
 }
