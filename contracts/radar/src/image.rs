@@ -72,7 +72,7 @@ pub fn read(env: &Env, evidence: RadarEvidence, parcel: &Parcel) -> Result<u32, 
     }
     evidence.product.copy_into_slice(&mut name);
     let product = Product::parse(&name)?;
-    let grid = Grid::of(&letters(env, &parcel.tile)?)?;
+    let grid = Grid::of(&parcel.letters(env).ok_or(ReaderError::ParcelElsewhere)?)?;
     let files = files(env, &evidence, &product)?;
 
     let picture = Picture { product: evidence.product.clone(), key: evidence.key.clone() };
@@ -135,16 +135,6 @@ pub fn read(env: &Env, evidence: RadarEvidence, parcel: &Parcel) -> Result<u32, 
     let (tile, parcel, band) = (parcel.tile.clone(), parcel.clone(), evidence.band);
     LevelKnown { tile, parcel, picture, band }.publish(env);
     Ok(0)
-}
-
-/// The five letters of the name of a tile. The SDK only gives them inside of a serialised value:
-/// a type and a length of 4 bytes each, then the letters.
-fn letters(env: &Env, tile: &Symbol) -> Result<[u8; 5], ReaderError> {
-    let text = tile.to_xdr(env).to_alloc_vec();
-    match text.get(7..13) {
-        Some([5, letters @ ..]) => letters.try_into().map_err(|_| ReaderError::ParcelElsewhere),
-        _ => Err(ReaderError::ParcelElsewhere),
-    }
 }
 
 fn save(env: &Env, sums: &Sums, next: u32) -> Progress {

@@ -29,6 +29,7 @@ import {
   option,
   plotsOf,
   readJson,
+  settlePlots,
 } from "./stellar.mjs";
 
 /** Above this share of clouds over the whole photo, in percent, the land is rarely visible. */
@@ -199,11 +200,8 @@ async function settle({ id, terms }) {
   );
   if (ready.length === 0) return;
   console.log(`\nThe time to answer is over for ${ready.length} parcels: the money can move.`);
-  for (let at = 0; send && at < ready.length; at += 10) {
-    const plots = ready.slice(at, at + 10).map(({ index }) => index);
-    const { hash } = await contracts.agreement.send("settle", { id, plots });
-    console.log(`Moved\n  ${hash}`);
-  }
+  const plots = ready.map(({ index }) => index);
+  if (send) await settlePlots(contracts, id, plots);
 }
 
 async function openPlots(id, terms) {

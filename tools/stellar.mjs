@@ -125,6 +125,26 @@ Money     ${money(terms.amount)}, of which ${terms.advance_bps / 100} % in advan
   }
 }
 
+/**
+ * Moves the money of some parcels. Several of them fit in one transaction, but how many depends on
+ * what the pictures showed: with too many, each half is tried alone.
+ */
+export async function settlePlots(contracts, id, plots) {
+  if (plots.length > 10) {
+    await settlePlots(contracts, id, plots.slice(0, 10));
+    return settlePlots(contracts, id, plots.slice(10));
+  }
+  try {
+    const { hash } = await contracts.agreement.send("settle", { id, plots });
+    console.log(`Settled: parcels ${plots.join(", ")}\n  ${hash}`);
+  } catch (error) {
+    if (plots.length === 1) throw error;
+    const half = Math.ceil(plots.length / 2);
+    await settlePlots(contracts, id, plots.slice(0, half));
+    await settlePlots(contracts, id, plots.slice(half));
+  }
+}
+
 /** How many bits are set. */
 function ones(bytes) {
   return bytes.reduce((sum, byte) => sum + byte.toString(2).replaceAll("0", "").length, 0);

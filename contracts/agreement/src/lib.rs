@@ -55,6 +55,8 @@ const MAX_PLOTS: u32 = 50;
 /// The community may get at most half of the money in advance.
 const MAX_ADVANCE_BPS: u32 = 5_000;
 const MAX_PERIOD_DAYS: u32 = 366;
+/// The pictures of more days would not fit in one entry of the storage, if there was one every day.
+const PAGE_DAYS: u32 = 100;
 /// Longest `answer_time`, in seconds.
 const MAX_TIME: u64 = 366 * DAY_SECONDS;
 
@@ -62,10 +64,12 @@ const MAX_TIME: u64 = 366 * DAY_SECONDS;
 enum Storage {
     Config,
     Agreement(BytesN<32>),
-    /// One parcel of an agreement.
+    /// One parcel of an agreement, without what the pictures showed.
     Plot(BytesN<32>, u32),
-    /// Losses in a square of 64 x 64 pixels: tile, column and row of the square.
-    Lost(Symbol, u32, u32),
+    /// What the pictures of [`PAGE_DAYS`] days showed of a parcel, from the first day of the period.
+    Sights(BytesN<32>, u32, u32),
+    /// Losses in a square of 64 x 64 pixels: zone of the globe, column and row of the square.
+    Lost(i32, u32, u32),
     /// Money waiting for someone: token and owner.
     Credit(Address, Address),
 }
@@ -178,8 +182,8 @@ impl AgreementContract {
         terms.payer.require_auth();
         keep_alive(&env);
         let config = config(&env);
+        land::check(&env, &terms.land)?;
         check(&terms, &config)?;
-        land::check(&terms.land)?;
         let id = env.crypto().sha256(&(terms.clone(), nonce).to_xdr(&env)).to_bytes();
         if Self::agreement(env.clone(), id.clone()).is_some() {
             return Err(AgreementError::AlreadyExists);
@@ -205,7 +209,7 @@ impl AgreementContract {
             let usual = Bytes::from_slice(&env, &usual[..size(&parcel) as usize]);
             let (sights, stood) = (Vec::new(&env), Vec::new(&env));
             let plot = Plot { usual, sights, stood, settled: false };
-            save(&env, &Storage::Plot(id.clone(), index), &plot);
+            save_plot(&env, &id, index, &plot);
         }
         let agreement = Agreement {
             created_at: env.ledger().timestamp(),
@@ -299,7 +303,7 @@ impl AgreementContract {
             certified,
         };
         remember(&env, &mut state.sights, sight, size(&parcel));
-        save(&env, &Storage::Plot(id.clone(), plot), &state);
+        save_sights(&env, &id, plot, terms, &state.sights, day);
         let (outcome, _) = outcome(terms, &state);
         let (still, gone) = (still.count(), gone.count());
         Shown { id, plot, day, still, gone, outcome }.publish(&env);
@@ -346,7 +350,7 @@ impl AgreementContract {
         }
         if let Err(at) = state.stood.binary_search(day) {
             state.stood.insert(at, day);
-            save(&env, &Storage::Plot(id.clone(), plot), &state);
+            save_plot(&env, &id, plot, &state);
         }
         let (outcome, _) = outcome(terms, &state);
         Stood { id, plot, day, change: change.amount, outcome }.publish(&env);
@@ -367,7 +371,7 @@ impl AgreementContract {
         let mut outcomes = Vec::new(&env);
         let mut bill = money::Bill::new(&agreement);
         for index in plots.iter() {
-            let mut plot = load_plot(&env, &id, index)?;
+            let mut plot = load_plot(&env, &id, terms, index)?;
             if plot.settled {
                 return Err(AgreementError::AlreadySettled);
             }
@@ -376,7 +380,7 @@ impl AgreementContract {
                 return Err(AgreementError::TooEarly);
             }
             plot.settled = true;
-            save(&env, &Storage::Plot(id.clone(), index), &plot);
+            save_plot(&env, &id, index, &plot);
 
             let parcel = terms.land.get(index).ok_or(AgreementError::UnknownPlot)?;
             let proofs = plot.sights.iter().zip(verdict.proved);
@@ -470,6 +474,11 @@ impl AgreementContract {
         keep_entry_alive(&env, &Storage::Agreement(id.clone()));
         for plot in 0..agreement.terms.land.len() {
             keep_entry_alive(&env, &Storage::Plot(id.clone(), plot));
+            for entry in pages(&id, &agreement.terms, plot) {
+                if env.storage().persistent().has(&entry) {
+                    keep_entry_alive(&env, &entry);
+                }
+            }
         }
         Ok(())
     }
@@ -479,13 +488,14 @@ impl AgreementContract {
     }
 
     pub fn plot(env: Env, id: BytesN<32>, plot: u32) -> Option<Plot> {
-        env.storage().persistent().get(&Storage::Plot(id, plot))
+        let agreement = Self::agreement(env.clone(), id.clone())?;
+        load_plot(&env, &id, &agreement.terms, plot).ok()
     }
 
     /// What is known of a parcel today, and when its money can move.
     pub fn report(env: Env, id: BytesN<32>, plot: u32) -> Result<Report, AgreementError> {
         let agreement = load(&env, &id)?;
-        let state = load_plot(&env, &id, plot)?;
+        let state = load_plot(&env, &id, &agreement.terms, plot)?;
         let (outcome, verdict) = outcome(&agreement.terms, &state);
         let bits = |pixels: &Pixels| pixels.write(&env, state.usual.len());
         Ok(Report {
@@ -517,9 +527,12 @@ impl AgreementContract {
 fn check(terms: &Terms, config: &Config) -> Result<(), AgreementError> {
     let number = |day| date::days(day).ok_or(AgreementError::InvalidTerms);
     let (first, last) = (number(terms.first_day)?, number(terms.last_day)?);
+    let pixels: u32 = terms.land.iter().map(|parcel| size(&parcel)).sum();
     let valid = first <= last
         && last - first <= MAX_PERIOD_DAYS
-        && terms.amount > 0
+        // At least one unit for each pixel. With less, the share of a parcel could be smaller than its
+        // advance, because of the rounding.
+        && terms.amount >= pixels as i128
         && terms.bounty >= 0
         && terms.amount.checked_add(terms.bounty).is_some_and(|all| all <= money::MOST)
         && terms.advance_bps <= MAX_ADVANCE_BPS
@@ -708,14 +721,54 @@ fn load(env: &Env, id: &BytesN<32>) -> Result<Agreement, AgreementError> {
     env.storage().persistent().get(&entry).ok_or(AgreementError::UnknownAgreement)
 }
 
-fn load_plot(env: &Env, id: &BytesN<32>, plot: u32) -> Result<Plot, AgreementError> {
+/// A parcel, with all that the pictures showed.
+fn load_plot(env: &Env, id: &BytesN<32>, terms: &Terms, plot: u32) -> Result<Plot, AgreementError> {
     let entry = Storage::Plot(id.clone(), plot);
-    env.storage().persistent().get(&entry).ok_or(AgreementError::UnknownPlot)
+    let known: Option<Plot> = env.storage().persistent().get(&entry);
+    let mut known = known.ok_or(AgreementError::UnknownPlot)?;
+    for entry in pages(id, terms, plot) {
+        if let Some(page) = env.storage().persistent().get(&entry) {
+            known.sights.append(&page);
+        }
+    }
+    Ok(known)
+}
+
+/// Saves a parcel. What the pictures showed has its own entries: see [`save_sights`].
+fn save_plot(env: &Env, id: &BytesN<32>, index: u32, plot: &Plot) {
+    let plot = Plot { sights: Vec::new(env), ..plot.clone() };
+    save(env, &Storage::Plot(id.clone(), index), &plot);
+}
+
+/// Saves the page of the pictures around a day.
+fn save_sights(
+    env: &Env,
+    id: &BytesN<32>,
+    plot: u32,
+    terms: &Terms,
+    sights: &Vec<Sight>,
+    day: u32,
+) {
+    let page = page(terms, day);
+    let sights = sights.iter().filter(|sight| self::page(terms, sight.day) == page);
+    save(env, &Storage::Sights(id.clone(), plot, page), &Vec::from_iter(env, sights));
+}
+
+fn page(terms: &Terms, day: u32) -> u32 {
+    (number(day) - number(terms.first_day)) / PAGE_DAYS
+}
+
+/// All the entries that what the pictures showed can have, oldest first.
+fn pages(id: &BytesN<32>, terms: &Terms, plot: u32) -> impl Iterator<Item = Storage> {
+    let last = (number(terms.last_day) + AGAIN_DAYS - number(terms.first_day)) / PAGE_DAYS;
+    let id = id.clone();
+    (0..=last).map(move |page| Storage::Sights(id.clone(), plot, page))
 }
 
 /// A parcel that still accepts pictures.
 fn load_open(env: &Env, id: &BytesN<32>, plot: u32) -> Result<(Agreement, Plot), AgreementError> {
-    let (agreement, state) = (load(env, id)?, load_plot(env, id, plot)?);
+    let agreement = load(env, id)?;
+    let state = load_plot(env, id, &agreement.terms, plot)?;
     if state.settled {
         return Err(AgreementError::AlreadySettled);
     }

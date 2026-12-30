@@ -76,8 +76,11 @@ fn absurd_numbers_get_a_named_refusal() {
     let env = testkit::metered_env();
     env.ledger().set_timestamp(1_798_502_400);
     let keys = env.register(Keys, ());
-    let id = env.register(testkit::artifact("canopee_radar").as_slice(), (keys,));
-    let radar = RadarReaderClient::new(&env, &id);
+    // A contract that has read nothing: it does not open again what it knows.
+    let radar = || {
+        let code = testkit::artifact("canopee_radar");
+        RadarReaderClient::new(&env, &env.register(code.as_slice(), (keys.clone(),)))
+    };
     let tile = Symbol::new(&env, "20LKP");
     let (column, row) = testkit::STANDING;
     let parcel = Parcel { tile, column, row, width: 9, height: 9 };
@@ -94,7 +97,7 @@ fn absurd_numbers_get_a_named_refusal() {
             };
             *changed = absurd;
             env.cost_estimate().budget().reset_unlimited();
-            match radar.try_read(&evidence, &parcel) {
+            match radar().try_read(&evidence, &parcel) {
                 Ok(_) => {}
                 Err(Ok(_)) => refused += 1,
                 Err(Err(error)) => panic!("number {place} is {absurd}: {error:?}"),
@@ -104,5 +107,5 @@ fn absurd_numbers_get_a_named_refusal() {
     // Reading no line, or more lines than there are, is not a mistake.
     assert!(refused >= 60, "{refused}");
     env.cost_estimate().budget().reset_unlimited();
-    assert_eq!(radar.read(&good, &parcel), 0);
+    assert_eq!(radar().read(&good, &parcel), 0);
 }

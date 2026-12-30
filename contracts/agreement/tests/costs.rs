@@ -198,51 +198,55 @@ fn a_large_forest_fits_in_one_transaction() {
     }
 }
 
-/// Someone floods an agreement to block its money: every other day, a picture that proves the loss of
-/// some new pixels, under another name each time, on a parcel that lies on four squares of the
+/// Someone floods an agreement to block its money: every day of the year, a picture that proves the
+/// loss of a new pixel, under another name each time, on a parcel that lies on four squares of the
 /// memory. The money must still move, and a large agreement must still fit on this land.
 #[test]
 fn nobody_can_flood_an_agreement() {
     let world = world::World::new();
     let env = &world.env;
     let first = world.land().get_unchecked(0);
-    let parcel = Parcel { column: 52, row: 52, width: 24, height: 24, ..first.clone() };
+    let parcel = Parcel { column: 52, row: 23, width: 24, height: 24, ..first.clone() };
     let land = Vec::from_array(env, [parcel.clone()]);
     let code = testkit::artifact("canopee_agreement");
     let agreement = env.register(code.as_slice(), (world::readers(&world.reader.address), DAY));
     let agreement = AgreementContractClient::new(env, &agreement);
-    let references = world.references(&land, &[20240801, 20250715, 20260720]);
-    let terms = Terms { land: land.clone(), references, amount: 900_000, ..world.terms() };
+    // Photos of all seasons, so that the memory of the land keeps every loss.
+    let seasons = [20210114, 20220315, 20230515, 20240715, 20250914, 20261114];
+    let references = world.references(&land, &seasons);
+    let terms = Terms { land: land.clone(), references, amount: 800_000, ..world.terms() };
     let terms = Terms { bounty: 99_999, radar: true, ..terms };
     let id = agreement.create(&terms, &0);
 
     world.at(364);
-    let days = (1..=12).flat_map(|month| (1..=28).step_by(2).map(move |day| 100 * month + day));
     let mut most = (0, 0, 0);
-    for (at, day) in (0..).zip(days) {
-        let gone = 3 * at..3 * at + 3;
-        let picture = world.signed_by(1, true, &land, 20270000 + day, 504..576, gone);
+    for at in 0..365 + 60 {
+        let day = world::day(at);
+        // After the period, a picture can only confirm the last losses, or show the forest.
+        let gone = if at < 365 { at..at + 1 } else { 340..365 };
+        let picture = world.signed_by(1, true, &land, day, 504..576, gone);
         agreement.submit(&id, &0, &picture, &Address::generate(env));
         let used = env.cost_estimate().resources();
         most = most.max((used.instructions, used.write_entries, used.write_bytes));
     }
     println!("submit, at most: {most:?}");
     assert!(most.0 < LIMIT && most.2 < 65_536);
+    assert_eq!(agreement.plot(&id, &0).unwrap().sights.len(), 425);
     world.at(700);
     let outcome = agreement.settle(&id, &Vec::from_array(env, [0])).get_unchecked(0);
     step(env, "settle after a flood");
-    assert_eq!((outcome.kept, outcome.lost), (72, 504));
-    assert_eq!(world::count(&agreement.lost(&parcel)), 504);
+    assert_eq!((outcome.kept, outcome.lost), (72, 365));
     println!("{} bytes of events", env.cost_estimate().resources().contract_events_size_bytes);
+    assert_eq!(world::count(&agreement.lost(&parcel)), 365);
 
     // Everywhere on these four squares, except on the lost land.
     let around = (0..49).map(|plot| (16 * (plot % 7), 16 * (plot / 7)));
     let around =
-        around.filter(|(column, row)| !(48..=64).contains(column) || !(48..=64).contains(row));
+        around.filter(|(column, row)| !(48..=64).contains(column) || !(16..=32).contains(row));
     let around =
         around.map(|(column, row)| Parcel { column, row, width: 16, height: 16, ..first.clone() });
     let land = Vec::from_iter(env, around);
-    let references = world.references(&land, &[20240801, 20250715, 20260720]);
-    agreement.create(&Terms { land, references, amount: 900, bounty: 100, ..terms }, &1);
+    let references = world.references(&land, &seasons);
+    agreement.create(&Terms { land, references, amount: 90_000, bounty: 100, ..terms }, &1);
     step(env, "create next to it");
 }

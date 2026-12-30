@@ -271,9 +271,11 @@ fn moved(land: &Vec<Parcel>) -> Vec<Parcel> {
 fn terms_must_make_sense() {
     let world = World::new();
     let good = world.terms();
-    let changes: [&dyn Fn(&mut Terms); 14] = [
+    let changes: [&dyn Fn(&mut Terms); 15] = [
         &|t| t.amount = 0,
         &|t| t.amount = -1,
+        // Less than one unit for each pixel.
+        &|t| (t.amount, t.advance_bps, t.bounty) = (99, 0, 0),
         &|t| t.amount = i128::MAX,
         &|t| t.amount = 1 << 111,
         &|t| t.bounty = -1,
@@ -350,35 +352,71 @@ fn a_false_loss_does_not_stop_anyone() {
 
 /// Someone proves losses on many days, to fill the memory of the land.
 #[test]
-fn the_oldest_losses_are_put_together() {
+fn the_closest_losses_are_put_together() {
     let world = World::new();
     let id = world.create();
     world.at(LOSSES_UNTIL - 1);
-    // One pixel a day in May and in June: 40 days, twice what the memory keeps apart.
-    let days = (0..40).map(|at| if at < 20 { 20270501 + at } else { 20270601 + at - 20 });
-    for (pixel, day) in (0..).zip(days) {
+    // One pixel on 16 June, then one a day in July and August: more than the memory keeps apart.
+    let days = (0..31).map(|at| 20270701 + at).chain((0..9).map(|at| 20270801 + at));
+    for (pixel, day) in (0..).zip([20270616].into_iter().chain(days)) {
         world.show(&id, day, 0..0, pixel..pixel + 1).unwrap();
     }
     world.at(ANSWERS_UNTIL);
-    assert_eq!(world.settle(&id), Ok(outcome(0, 40, 60)));
-    assert_eq!(world.lost(), 40);
+    assert_eq!(world.settle(&id), Ok(outcome(0, 41, 59)));
+    assert_eq!(world.lost(), 41);
 
     // References of the first year do not count any more, even for the oldest losses.
     let mut terms = world.terms();
     (terms.first_day, terms.last_day) = (20280101, 20280731);
-    terms.references = world.references(&terms.land, &[20250710, 20260710, 20270531]);
+    terms.references = world.references(&terms.land, &[20250710, 20260710, 20270615]);
     let refused = world.agreement.try_create(&terms, &0);
     assert_eq!(refused, Err(Ok(AgreementError::NotAForest)));
-    // The recent ones can still be corrected one by one. Not those that were put together: some of
-    // them are more than 30 days older than the picture.
     let restore = |day| {
         let picture = world.signed_by(1, true, &terms.land, day, 0..100, 0..0);
         let parcel = terms.land.get_unchecked(0);
-        world.agreement.try_restore(&parcel, &world.terms().references, &picture)
+        let restored = world.agreement.try_restore(&parcel, &world.terms().references, &picture);
+        restored.map(|lost| world::count(&lost.unwrap()))
     };
-    assert_eq!(restore(20270601).map(|_| ()), refusal(AgreementError::NotAnAnswer));
-    assert_eq!(world::count(&restore(20270621).unwrap().unwrap()), 21);
-    assert_eq!(world.lost(), 21);
+    // The loss of June is far from the others: it kept its day, and a picture still answers it.
+    assert_eq!(restore(20270617), Ok(40));
+    // Losses of a few days in a row share an answer.
+    let left = restore(20270731).unwrap();
+    assert!((9..15).contains(&left), "{left}");
+    assert_eq!(restore(20270815), Ok(0));
+}
+
+/// Two tiles of the satellite overlap: the same land has two addresses, and one memory.
+#[test]
+fn a_loss_is_known_in_the_next_tile_too() {
+    let world = World::new();
+    let parcel = |tile: &str, column| {
+        let first = world.land().get_unchecked(0);
+        Parcel { tile: soroban_sdk::Symbol::new(&world.env, tile), column, row: 70, ..first }
+    };
+    // 20LLP starts 1,667 pixels east of 20LKP.
+    let (west, east) = (parcel("20LKP", 1_707), parcel("20LLP", 40));
+    let mut terms = world.terms();
+    terms.land = vec![&world.env, west];
+    terms.references = world.references(&terms.land, &[20240801, 20250715, 20260720]);
+    let id = world.agreement.create(&terms, &0);
+    world.at(LOSSES_UNTIL - 1);
+    let picture = world.signed_by(1, true, &terms.land, 20270710, 0..70, 70..100);
+    world.bring(&id, 0, &picture).unwrap();
+    world.at(ANSWERS_UNTIL);
+    world.settle(&id).unwrap();
+
+    let lost = |parcel| world::count(&world.agreement.lost(&parcel));
+    assert_eq!([lost(east.clone()), lost(parcel("20LLP", 45))], [30, 15]);
+    assert_eq!(lost(parcel("26LLP", 40)), 0);
+    let land = vec![&world.env, east];
+    let references = world.references(&land, &[20240801, 20250715, 20260720]);
+    let sold_twice = world.agreement.try_create(&Terms { land, references, ..terms }, &0);
+    assert_eq!(sold_twice, Err(Ok(AgreementError::NotAForest)));
+    // Nobody can make an agreement about a tile that does not exist.
+    let land = vec![&world.env, parcel("20LIP", 40)];
+    let references = world.references(&land, &[20240801, 20250715, 20260720]);
+    let nowhere = world.agreement.try_create(&Terms { land, references, ..world.terms() }, &0);
+    assert_eq!(nowhere, Err(Ok(AgreementError::InvalidLand)));
 }
 
 /// Lost land can become a forest again: three later pictures prove it, as for any other land.
@@ -562,7 +600,7 @@ fn a_community_without_an_account() {
     assert_eq!(world.balances(), [998_900, 0, 0, 1_100]);
 }
 
-/// A year of pictures, one each day: the largest parcel still fits in its storage entry.
+/// A picture every day, until the last one that counts.
 #[test]
 fn a_parcel_has_room_for_all_the_pictures_of_a_year() {
     let world = World::new();
@@ -570,28 +608,26 @@ fn a_parcel_has_room_for_all_the_pictures_of_a_year() {
     let parcel = Parcel { column: 0, row: 0, width: 24, height: 24, ..terms.land.get_unchecked(0) };
     terms.land = vec![&world.env, parcel];
     terms.references = world.references(&terms.land, &[20240801, 20250715, 20260720]);
+    terms.radar = true;
     let id = world.agreement.create(&terms, &0);
     world.at(LOSSES_UNTIL - 1);
-    // The satellites pass at most every other day, over places that two orbits see.
     let mut last = Outcome::default();
-    for month in 1..=12 {
-        for day in (1..=28).step_by(2) {
-            let picture = world.signed_by(
-                1,
-                true,
-                &terms.land,
-                20270000 + month * 100 + day,
-                0..500,
-                500..576,
-            );
-            last = world.bring(&id, 0, &picture).unwrap();
+    // The other way round, because the order changes nothing.
+    for at in (0..365 + 60).rev() {
+        let picture = world.signed_by(1, true, &terms.land, world::day(at), 0..500, 500..576);
+        if let Ok(after) = world.bring(&id, 0, &picture) {
+            last = after;
         }
     }
     assert_eq!(last, outcome(500, 76, 0));
     let plot = world.agreement.plot(&id, &0).unwrap();
-    assert_eq!(plot.sights.len(), 168);
-    let size = soroban_sdk::xdr::ToXdr::to_xdr(plot, &world.env).len();
-    assert!(size < 65_536, "{size}");
+    // The last thirty only confirm losses, and there was none yet.
+    assert_eq!(plot.sights.len(), 365 + 30);
+    let days: std::vec::Vec<u32> = plot.sights.iter().map(|sight| sight.day).collect();
+    assert!(days.is_sorted());
+    // A hundred of them share an entry of the storage, of 65,536 bytes at most.
+    let size = soroban_sdk::xdr::ToXdr::to_xdr(plot.sights, &world.env).len();
+    assert!(size / 395 * 101 < 65_536, "{size}");
 }
 
 #[test]

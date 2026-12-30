@@ -102,7 +102,6 @@ fn money_is_neither_created_nor_lost() {
         let world = World::new();
         let asset = StellarAssetClient::new(&world.env, &world.money.address);
         let mut terms = world.terms();
-        terms.amount = 1 + dice.roll(5_000) as i128;
         terms.advance_bps = dice.roll(5_001);
         terms.bounty = dice.roll(3) as i128 * 37;
         terms.radar = dice.roll(2) == 0;
@@ -111,6 +110,8 @@ fn money_is_neither_created_nor_lost() {
         let land = [parcel(100, widths[0]), parcel(110, widths[1]), parcel(120, widths[2])];
         terms.land = Vec::from_array(&world.env, land);
         terms.references = world.references(&terms.land, &[20240801, 20250715, 20260720]);
+        // From the smallest amount that the contract accepts, where the rounding is the hardest.
+        terms.amount = 10 * widths.iter().sum::<u32>() as i128 + dice.roll(5_000) as i128;
         let mut known: std::vec::Vec<(BytesN<32>, Terms)> = std::vec![];
         let (mut today, mut settled) = (0, 0);
         for _ in 0..40 {

@@ -19,6 +19,19 @@ pub const DAY: u64 = 86_400;
 pub const NEW_YEAR: u64 = 1_798_761_600;
 pub const ANSWER_TIME: u64 = 20 * DAY;
 
+/// A day of 2027 or later, as `yyyymmdd`, from its number after New Year's Day.
+pub fn day(after: u32) -> u32 {
+    let start = canopee_core::date::days(20270101).unwrap();
+    let is_it = |day: &u32| canopee_core::date::days(*day) == Some(start + after);
+    (2027..2030)
+        .flat_map(|year| {
+            (1..=12).flat_map(move |month| (1..=31).map(move |day| (year, month, day)))
+        })
+        .map(|(year, month, day)| year * 10_000 + month * 100 + day)
+        .find(is_it)
+        .unwrap()
+}
+
 /// Repeats what the test announced for a picture.
 #[contract]
 pub struct StandIn;

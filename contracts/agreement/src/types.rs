@@ -23,7 +23,8 @@ pub struct Terms {
     /// days from the date of a reference, whatever the year, and the last day must be in such a
     /// season: nobody can cut the forest at a time when no loss counts.
     pub evergreen: bool,
-    /// Money for the community if the whole forest stands, advance included.
+    /// Money for the community if the whole forest stands, advance included. At least one unit of
+    /// the token for each pixel of the land.
     pub amount: i128,
     /// Part of the amount paid at once and never taken back, in hundredths of a percent.
     pub advance_bps: u32,
@@ -134,7 +135,8 @@ pub struct Report {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loss {
-    /// The same as `day`, unless the square had too many losses and the oldest ones were put together.
+    /// The same as `day`, unless the square had too many losses and the closest ones were put
+    /// together.
     pub first_day: u32,
     pub day: u32,
     pub pixels: BytesN<512>,

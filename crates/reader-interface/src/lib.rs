@@ -13,6 +13,7 @@
 
 pub mod radar;
 
+use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{
     contractclient, contracterror, contracttype, Address, Bytes, BytesN, Env, String, Symbol, Vec,
 };
@@ -83,6 +84,21 @@ impl Parcel {
             row: self.row,
             width: self.width,
             height: self.height,
+        }
+    }
+
+    /// The five letters of the name of the tile. The SDK only gives them inside of a serialised
+    /// value: a type and a length of 4 bytes each, then the letters.
+    pub fn letters(&self, env: &Env) -> Option<[u8; 5]> {
+        let text = self.tile.to_xdr(env);
+        let mut start = [0; 13];
+        if text.len() < start.len() as u32 {
+            return None;
+        }
+        text.slice(..start.len() as u32).copy_into_slice(&mut start);
+        match start {
+            [_, _, _, _, 0, 0, 0, 5, letters @ ..] => Some(letters),
+            _ => None,
         }
     }
 }
