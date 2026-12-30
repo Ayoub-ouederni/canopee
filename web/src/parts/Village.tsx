@@ -163,9 +163,7 @@ function Scout({ world, agreement, texts, write, onSent }: ScoutProps) {
         <p key={"day" in one ? one.day : one.kind}>{tell(one, texts, write)}</p>
       ))}
       {shot && !shot.isUseful && (
-        <p>
-          {shot.gone > 0 ? texts.loss : texts.tooEarly(write.day(proofDays(agreement)[0]))}
-        </p>
+        <p>{shot.gone > 0 ? texts.loss : texts.tooEarly(write.day(proofDays(agreement)[0]))}</p>
       )}
       {shot?.isUseful && !transaction && (
         <button className="main" disabled={busy} onClick={() => share(shot)}>
