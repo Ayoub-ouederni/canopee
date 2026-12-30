@@ -1,5 +1,6 @@
 /** Decides which photos are worth bringing to an agreement, and when an agreement should end. */
 import { daysAfter, daysBetween, isSameSeason } from "./copernicus.js";
+import { follows } from "./alarm.js";
 import { ANSWER_DAYS, PROOF_DAYS } from "./rule.js";
 
 /**
@@ -32,7 +33,6 @@ export function planPhotos({ kept, lost, sights }, photos, terms, today) {
       gone: views.map((view) => view === "gone"),
     })),
   ].sort((a, b) => a.day.localeCompare(b.day));
-  const follows = (day, loss) => day > loss && day <= daysAfter(loss, ANSWER_DAYS);
 
   const gone = [...lost];
   const losses = photos.filter(({ day }) => {
@@ -105,4 +105,31 @@ export function countProofs(days, ends) {
     };
     return days.filter(isProof).length;
   });
+}
+
+/**
+ * The photos that say that a part of a parcel may be gone, although the contract does not know it: the
+ * latest image of these pixels says so, and it can still be haze. The watcher waits for other photos
+ * before it accuses anyone, but the fund can already call the village. What someone already showed to
+ * the contract is not a suspicion any more: it was believed, or answered.
+ *
+ * @param parcel `{ lost, sights }`, as for `planPhotos`
+ * @param photos `[{ day, views }]`, as for `planPhotos`
+ * @returns {{ pixels: number, days: string[] }}
+ */
+export function suspectOf({ lost, sights }, photos) {
+  const latest = [
+    ...sights.map(({ day, still, gone }) => ({
+      day,
+      isKnown: true,
+      views: still.map((is, i) => (is ? "still" : gone[i] ? "gone" : "hidden")),
+    })),
+    ...photos,
+  ].sort((a, b) => b.day.localeCompare(a.day));
+  const suspects = lost.flatMap((isLost, i) => {
+    if (isLost) return [];
+    const shown = latest.find(({ views }) => views[i] === "still" || views[i] === "gone");
+    return shown?.views[i] === "gone" && !shown.isKnown ? [shown.day] : [];
+  });
+  return { pixels: suspects.length, days: [...new Set(suspects)].sort() };
 }

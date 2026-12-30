@@ -18,6 +18,8 @@
     "agree": "node tools/agree.mjs",
     "settle": "node tools/settle.mjs",
     "watch": "node tools/watch.mjs",
+    "alert": "node tools/alert.mjs",
+    "example": "node tools/example.mjs",
     "study": "node tools/study.mjs",
     "build": "tsc -p web && vite build web",
     "build:contracts": "scripts/build.sh",

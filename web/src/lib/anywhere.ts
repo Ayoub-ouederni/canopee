@@ -359,7 +359,7 @@ export async function teachKey(world: World, { certificate, product }: Certified
 }
 
 /** The infrared bands as colours: dense forest is dark green, bare land is orange, water is black. */
-function paint(world: World, picture: OpenPicture, area: Rectangle): string {
+export function paint(world: World, picture: OpenPicture, area: Rectangle): string {
   const canvas = document.createElement("canvas");
   [canvas.width, canvas.height] = [area.width, area.height];
   const context = canvas.getContext("2d")!;

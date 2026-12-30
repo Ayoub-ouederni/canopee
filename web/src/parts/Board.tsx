@@ -13,7 +13,8 @@ import {
 import type { Ground, Person, Step, World } from "../lib/world";
 import { date, dayOf, dollars, explain } from "../lib/words";
 import { Journal } from "./Journal";
-import { Money, withReward } from "./Money";
+import { withReward } from "../lib/facts";
+import { Money } from "./Money";
 import { PlotGrid } from "./Plots";
 import { Thumb } from "./Thumb";
 

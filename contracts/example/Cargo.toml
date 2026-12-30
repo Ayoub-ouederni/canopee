@@ -1,0 +1,24 @@
+[package]
+name = "canopee-example"
+description = "The smallest contract that asks Canopée whether a forest stands."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+canopee-core.workspace = true
+canopee-reader-interface.workspace = true
+soroban-sdk = { workspace = true, features = ["alloc"] }
+
+[dev-dependencies]
+canopee-reader.workspace = true
+canopee-testkit.workspace = true
+soroban-sdk = { workspace = true, features = ["alloc", "testutils"] }
+
+[lints]
+workspace = true

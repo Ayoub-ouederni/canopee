@@ -13,6 +13,8 @@
  * With `--agreement <identifier>`, it looks at a parcel of an agreement, the first one or `--plot`,
  * or tells where the agreement is if there is no `--day`. Add `--send` to bring what it saw to that
  * agreement: if it proves a loss, the bounty goes to the account of this computer.
+ *
+ * With `--json`, the standard output is one JSON document: see `AGENTS.md`.
  */
 import { fromHex } from "../sdk/evidence.js";
 import { FOREST, judge, STANDING } from "../sdk/rule.js";
@@ -22,6 +24,7 @@ import { sketchChange } from "./radar.mjs";
 import { findRadar, showPhoto, showRadar } from "./show.mjs";
 import {
   agreementOf,
+  answer,
   chosenParcel,
   describe,
   network,
@@ -30,6 +33,7 @@ import {
   option,
   plotsOf,
   readJson,
+  record,
   stop,
 } from "./stellar.mjs";
 
@@ -49,7 +53,7 @@ const id = option("agreement") && fromHex(option("agreement"));
 const day = option("day");
 const send = process.argv.includes("--send");
 if (id && !day) {
-  await describe(contracts, id);
+  answer(await describe(contracts, id));
   process.exit();
 }
 const agreement = id && { id, ...(await agreementOf(contracts, id)) };
@@ -61,10 +65,10 @@ const { width, height } = parcel;
 const usual = agreement && [...(await plotsOf(contracts, id, [parcel], plot))[0].plot.usual];
 console.log(`Parcel of ${width} x ${height} pixels at column ${parcel.column}, row ${parcel.row}`);
 
-if (process.argv.includes("--radar")) await lookOnRadar();
-else await lookAtPhoto();
-if (id) await describe(contracts, id);
+const seen = process.argv.includes("--radar") ? await lookOnRadar() : await lookAtPhoto();
+answer({ parcel, ...seen, agreement: id && (await describe(contracts, id)) });
 
+/** What the contract reads in a photo of the parcel, pixel by pixel. */
 async function lookAtPhoto() {
   const found = await search(parcel, { date: day });
   if (found.length === 0) {
@@ -73,6 +77,7 @@ async function lookAtPhoto() {
   if (day.length < 8) {
     console.log("Day        Clouds over the whole photo");
     found.forEach(({ day, clouds }) => console.log(`${day}   ${Math.round(clouds)} %`));
+    answer({ parcel, photos: found });
     process.exit();
   }
   const [{ product }] = found;
@@ -91,12 +96,13 @@ async function lookAtPhoto() {
   const views = usual
     ? pixels.map((pixel, i) => judge(usual[i], pixel))
     : pixels.map(({ clear, index }) => (!clear ? "hidden" : index >= FOREST ? "still" : "none"));
+  const count = (kind) => [kind, views.filter((view) => view === kind).length];
   const signs = { hidden: "~~", still: "##", gone: "..", doubt: "??", none: usual ? "  " : ".." };
   console.log(`\n${share(({ clear }) => clear)} % clear\n`);
-  for (let row = 0; row < height; row++) {
-    const line = views.slice(row * width, (row + 1) * width).map((view) => signs[view]);
-    console.log(`  ${line.join("")}`);
-  }
+  const lines = Array.from({ length: height }, (_, row) =>
+    views.slice(row * width, (row + 1) * width).map((view) => signs[view]),
+  );
+  for (const line of lines) console.log(`  ${line.join("")}`);
   console.log(
     usual
       ? "\n## still there   .. gone   ?? in doubt   ~~ cloud or shadow"
@@ -109,9 +115,26 @@ async function lookAtPhoto() {
   }
   const { instructions } = call.simulationData.transactionData.resources;
   console.log(`Read by the contract with ${Math.round(instructions / 1e6)} million instructions.`);
-  if (id && send) await showPhoto(await sender(), id, plot, picture);
+  const transaction = id && send ? await showPhoto(await sender(), id, plot, picture) : undefined;
+  if (transaction) {
+    record(id, [{ kind: "photo", who: "neighbour", plot, day: picture.day, transaction }]);
+  }
+  return {
+    product,
+    day: picture.day,
+    contract: contracts.reader.address,
+    clear_percent: share(({ clear }) => clear),
+    // Without an agreement, there is no past to compare with: only a dense forest, or not.
+    ...(usual
+      ? { pixels: Object.fromEntries(["still", "gone", "doubt", "hidden"].map(count)) }
+      : { forest_percent: share(({ clear, index }) => clear && index >= FOREST) }),
+    // North is up, two signs for each pixel of 60 m.
+    map: lines.map((line) => line.join("")),
+    transaction,
+  };
 }
 
+/** How much the parcel changed on the radar. */
 async function lookOnRadar() {
   const chosen = await findRadar(parcel, day, usual && agreement.terms.first_day);
   if (!chosen) stop("The radar did not pass often enough: it needs 3 passes and 3 older years.");
@@ -127,5 +150,18 @@ async function lookOnRadar() {
         ? "The radar sees that this forest stands."
         : "Something changed. The radar cannot say what: only a photo can prove a loss."),
   );
-  if (id && send && stands) await showRadar(await sender(), id, plot, parcel, chosen);
+  const transaction =
+    id && send && stands ? await showRadar(await sender(), id, plot, parcel, chosen) : undefined;
+  if (transaction) {
+    record(id, [{ kind: "radar", plot, day: chosen.passes[0].day, transaction }]);
+  }
+  return {
+    passes: chosen.passes.map(({ product }) => product),
+    references: chosen.references.map(({ product }) => product),
+    // In square decibels.
+    change: change / 100,
+    limit: STANDING / 100,
+    stands,
+    transaction,
+  };
 }

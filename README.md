@@ -33,7 +33,9 @@ What to try, in five minutes:
 3. **Play an agreement**, as the fund, the village and a neighbour. In the story of the rains, the radar answers for the village. In *Only the good photo*, the village shows a photo from before the cut, and the neighbour shows the next one. Each step is a real transaction with its public link.
 4. **Try your own forest.** Give any coordinates: your browser finds a clear photo in the public archives, cuts out the land, and asks the same contract.
 5. **Cheat.** Eight ways, eight named refusals. *Send mine anyway* makes your own refused transaction.
-6. **Fund and village.** One screen for the fund, and one for the village, made for a phone, in English, Portuguese and French.
+6. **Fund, village and donors.** The fund reads where the money is, what it is waiting for, and until when. The village reads on a phone whether its forest is seen standing, what to do, and before which date, in English, Portuguese or French. The donors get one page to print: before and after, dates, money, and the link of each transaction.
+
+![The screen of the fund: 4,100 dollars are locked, they wait for an image that shows the forest standing, until 5 December 2027 at the latest](docs/fund.jpg)
 
 ## On the test network
 
@@ -43,6 +45,7 @@ What to try, in five minutes:
 | Radar reader: opens signed images of Sentinel-1 | [`CDLE5DDS5RWRKR5CRYFR3ZSKJLI3QFRPBRYUHFFZO7CPMEAJCWOLYQVS`](https://stellar.expert/explorer/testnet/contract/CDLE5DDS5RWRKR5CRYFR3ZSKJLI3QFRPBRYUHFFZO7CPMEAJCWOLYQVS) |
 | Agreement: holds the money | [`CCEU4DDEIUDTU6ODNAFWSIDCXOJLLO3BUDB2YCGY7EFSOE6KIFNZALPG`](https://stellar.expert/explorer/testnet/contract/CCEU4DDEIUDTU6ODNAFWSIDCXOJLLO3BUDB2YCGY7EFSOE6KIFNZALPG) |
 | Play-money dollar | [`CCVTYPJ5BB2QVFJLJSNCK674Z7ZSD25QZJ64C6NMOXMDTMF3WCZGHXXH`](https://stellar.expert/explorer/testnet/contract/CCVTYPJ5BB2QVFJLJSNCK674Z7ZSD25QZJ64C6NMOXMDTMF3WCZGHXXH) |
+| Example for developers: is this forest standing? | [`CDFC67E5FV42JVROKP6PTSBLPBU26DRF54XEYKZ6U376WPD7H2PKRLYC`](https://stellar.expert/explorer/testnet/contract/CDFC67E5FV42JVROKP6PTSBLPBU26DRF54XEYKZ6U376WPD7H2PKRLYC) |
 
 Each agreement is worth 1,000 play dollars, 200 of them in advance, and 50 for whoever proves a loss.
 
@@ -131,6 +134,10 @@ npm run watch -- --agreement <identifier> --send
 
 **The watcher is free and needs no server.** [A task of GitHub](.github/workflows/watch.yml) does the last step every day for the agreements of [`deployments/watched.json`](deployments/watched.json). It holds no secret: it makes a new test account, and the bounty goes back to the fund. It only accuses when no later photo disagrees: in five regions, this took false accusations from 0.3–1.0 % of the forest down to 0.01–0.4 %, and kept at least three quarters of the real cuts that it found.
 
+**It warns the fund by email, also for free.** The same task opens an issue of the repository, and GitHub sends it by email to everyone who watches the repository (*Watch*, *Custom*, *Issues*). It writes as soon as trees look gone, and when no image has shown the whole forest 30 days and 7 days before the deadline. There is one issue for each trouble, and it closes by itself when the trouble is over. If you close it by hand, it stays closed unless things get worse. To check that the emails arrive, run the `watch` task by hand with *trial*. In a copy of this repository, switch the issues on first (*Settings*, *Features*). GitHub stops daily tasks after 60 days without any change, so the task writes a date in the repository once a month; we could not wait 60 days to see it work. The village gets no message: it has to open its screen, or someone has to tell it.
+
+**One page for the donors.** *One page to print for your donors*, on the screen of the fund, prints on one sheet of A4 or saves as a PDF. The watcher writes down its transactions, so that the page can link to them. A page that is online shows the new ones after it is published again.
+
 ## What it would take for a real fund
 
 Paying people to keep a forest is not a new idea, and it works. In a [trial in Uganda](https://www.povertyactionlab.org/evaluation/testing-effectiveness-payments-ecosystem-services-enhance-conservation-uganda), a local association offered owners 28 dollars per hectare and per year. Tree cover fell by 4.2 % in the villages of the programme, and by 9.1 % in the others. Its own employees checked the land. The [Tropical Forest Forever Facility](https://www.wri.org/insights/financing-nature-conservation-tropical-forest-forever-facility) wants to pay whole countries about 4 dollars per hectare, measured by satellite, with 20 % for Indigenous peoples and local communities. Canopée is for the small funds, who have no such machinery.
@@ -192,7 +199,9 @@ We did not find another contract, on any chain, that decodes a signed satellite 
 
 ## Reuse the readers
 
-The two readers hold no money and make no decision, so any Stellar project can call them: drought insurance, burnt areas, flooded fields. Add the small crate [`canopee-reader-interface`](crates/reader-interface/src/lib.rs):
+The two readers hold no money and make no decision, so any Stellar project can call them: drought insurance, burnt areas, flooded fields. [A small contract](contracts/example/src/lib.rs) shows how: it asks the reader whether a dense forest covered a place on a day, and answers yes or no. It is on the test network. `npm run example` asks it about two places on 22 August 2026: yes for the forest, no for the pasture.
+
+For your own contract, add the small crate [`canopee-reader-interface`](crates/reader-interface/src/lib.rs):
 
 ```rust
 let seen = ReaderClient::new(&env, &reader).read(&evidence, &parcel);
@@ -200,6 +209,8 @@ let seen = ReaderClient::new(&env, &reader).read(&evidence, &parcel);
 let change = RadarClient::new(&env, &radar).change(&comparison);
 // change.amount: how much the land moved between two seasons, even under clouds.
 ```
+
+Scripts and agents can use `npm run look` and `npm run watch` with `--json`: see [AGENTS.md](AGENTS.md#answers-for-programs).
 
 ## Licence
 

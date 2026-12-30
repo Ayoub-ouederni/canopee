@@ -61,8 +61,15 @@ function Counts(counts: Record<"kept" | "lost" | "unseen", number>) {
   );
 }
 
+interface LandMapProps {
+  plots: Plot[];
+  view?: View;
+  /** Only the limits of the parcels, without what became of the pixels. */
+  isPlain?: boolean;
+}
+
 /** All the parcels of an agreement, on a photo of the land if this page has one. */
-export function LandMap({ plots, view }: { plots: Plot[]; view?: View }) {
+export function LandMap({ plots, view, isPlain }: LandMapProps) {
   const frame = frameOf(plots.map(({ parcel }) => parcel));
   const { column, row, width, height } = frame;
   return (
@@ -87,9 +94,11 @@ export function LandMap({ plots, view }: { plots: Plot[]; view?: View }) {
         const size = { width: parcel.width, height: parcel.height };
         return (
           <Fragment key={plot.index}>
-            <g transform={`translate(${place.x} ${place.y})`}>
-              <Pixels plot={plot} />
-            </g>
+            {!isPlain && (
+              <g transform={`translate(${place.x} ${place.y})`}>
+                <Pixels plot={plot} />
+              </g>
+            )}
             <rect className="halo" {...place} {...size} />
             <rect className="edge" {...place} {...size} />
           </Fragment>

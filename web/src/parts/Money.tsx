@@ -1,7 +1,7 @@
 import type { Ref } from "react";
+import { withReward } from "../lib/facts";
 import type { Agreement, Shares } from "../lib/game";
 import { dollars } from "../lib/words";
-import type { Person } from "../lib/world";
 
 interface Props {
   /** Without an agreement, the money is still with the fund. */
@@ -35,10 +35,4 @@ export function Money({ agreement, ref }: Props) {
       })}
     </dl>
   );
-}
-
-/** Anyone can earn the bounty, the village and the fund too. */
-export function withReward(shares: Shares, informer?: Person): Shares {
-  if (informer !== "village" && informer !== "fund") return shares;
-  return { ...shares, [informer]: shares[informer] + shares.reporters, reporters: 0 };
 }

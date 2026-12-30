@@ -13,6 +13,7 @@ import {
   option,
   plotsOf,
   readJson,
+  record,
   settlePlots,
   stop,
 } from "./stellar.mjs";
@@ -27,7 +28,12 @@ const ready = plots.filter(
   ({ plot, report }) => !plot.settled && Number(report.settles_at) * 1000 < Date.now(),
 );
 const numbers = ready.map(({ index }) => index);
-if (numbers.length > 0) await settlePlots(contracts, id, numbers);
-else console.log("No parcel can be settled now.");
+if (numbers.length > 0) {
+  const hashes = await settlePlots(contracts, id, numbers);
+  record(
+    id,
+    hashes.map((transaction) => ({ kind: "settle", transaction })),
+  );
+} else console.log("No parcel can be settled now.");
 console.log();
 await describe(contracts, id);

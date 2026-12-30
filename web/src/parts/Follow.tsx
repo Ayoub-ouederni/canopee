@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAgreement, type Subject } from "../lib/following";
+import type { Language } from "../lib/languages";
 import type { World } from "../lib/world";
 import { Fund } from "./Fund";
 import { Village } from "./Village";
@@ -7,10 +8,12 @@ import { Village } from "./Village";
 interface Props {
   world: World;
   subjects: Subject[];
+  language: Language;
+  onLanguage(language: Language): void;
 }
 
 /** One agreement on two screens: the one of the fund, and the phone of the village. */
-export function Follow({ world, subjects }: Props) {
+export function Follow({ world, subjects, language, onLanguage }: Props) {
   const own = subjects.find(({ copy }) => copy);
   const [id, setId] = useState(subjects.at(-1)!.id);
   useEffect(() => {
@@ -48,14 +51,28 @@ export function Follow({ world, subjects }: Props) {
               <p className="screen-name">
                 The fund <a href={`#fund/${link}`}>Open this screen</a>
               </p>
-              <Fund subject={subject} agreement={agreement} />
+              <Fund
+                key={subject.id}
+                world={world}
+                subject={subject}
+                agreement={agreement}
+                onSent={refresh}
+              />
             </div>
             <div>
               <p className="screen-name">
                 The village <a href={`#village/${link}`}>Open this screen</a>
               </p>
               <div className="phone">
-                <Village world={world} subject={subject} agreement={agreement} onSent={refresh} />
+                <Village
+                  key={subject.id}
+                  world={world}
+                  subject={subject}
+                  agreement={agreement}
+                  language={language}
+                  onLanguage={onLanguage}
+                  onSent={refresh}
+                />
               </div>
             </div>
           </div>

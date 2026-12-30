@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
-import { toHex } from "../sdk/evidence.js";
+import { alarmOf, proofDays } from "../sdk/alarm.js";
+import { readBits, toHex } from "../sdk/evidence.js";
 import { askFriendbot, Contract, findServer } from "../sdk/network.js";
 import { fit } from "../sdk/place.js";
 import { FILES } from "../sdk/prover.js";
@@ -22,7 +23,7 @@ export const echoes = readJson("data/radar/index.json");
 
 /** Contracts of the compiled files in `artifacts/`. */
 export const wasm = Object.fromEntries(
-  ["reader", "radar", "agreement", "test_dollar"].map((name) => [
+  ["reader", "radar", "agreement", "test_dollar", "example"].map((name) => [
     name,
     fs.readFileSync(path.join(root, `artifacts/canopee_${name}.wasm`)),
   ]),
@@ -43,15 +44,28 @@ export function option(name) {
   return at < 0 ? undefined : process.argv[at + 1];
 }
 
-/** Ends the command with a message. */
-export function stop(message) {
+/**
+ * With `--json`, the standard output only gets one JSON document, from `answer`, and people still read
+ * the rest on the error output. So any program can run these commands.
+ */
+const isJson = process.argv.includes("--json");
+if (isJson) console.log = console.error;
+
+export function answer(value) {
+  if (isJson) process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+/** Ends the command with a message, and the name of the refusal if a contract refused. */
+export function stop(message, refusal) {
   console.error(message);
+  answer({ error: message, refusal });
   process.exit(1);
 }
 
 // A refusal of the contract is an answer, not an accident: say its name, without a stack trace.
 process.on("uncaughtException", (error) => {
-  stop(error.reason ? `The contract refused: ${error.reason}` : error.message);
+  const { reason, message } = error;
+  stop(reason ? `The contract refused: ${reason}` : message, reason);
 });
 
 /** The land given on the command line, by coordinates or by position in a tile. */
@@ -98,50 +112,124 @@ export async function plotsOf({ agreement }, id, land, first = 0) {
   return Promise.all(land.map(read));
 }
 
-/** Prints where an agreement is. */
+/** Where an agreement is, as plain values: days are `yyyymmdd`, surfaces are counts of pixels. */
+export async function stateOf(contracts, id) {
+  const { terms, forest, seen_on } = await agreementOf(contracts, id);
+  const dollars = (units) => Number(units) / Number(UNIT);
+  const last = String(terms.last_day);
+  const plots = await plotsOf(contracts, id, terms.land);
+  const parcels = plots.map(({ parcel, index, plot, report }) => ({
+    ...parcel,
+    index,
+    standing: report.outcome.kept,
+    gone: report.outcome.lost,
+    unseen: report.outcome.unseen,
+    settled: plot.settled,
+    settles_at: new Date(Number(report.settles_at) * 1000).toISOString(),
+    photos: plot.sights.map(({ day, still, gone }) => {
+      return { day: String(day), standing: ones(still), gone: ones(gone) };
+    }),
+    radar: plot.stood.map(String),
+  }));
+  // The loss that can still be answered, if there is one.
+  const alarm = alarmOf(
+    plots
+      .filter(({ plot }) => !plot.settled)
+      .map(({ plot, report }) => {
+        const bits = (bytes) => readBits(bytes, plot.usual.length);
+        const read = ({ day, still, gone }) => {
+          return { day: String(day), still: bits(still), gone: bits(gone) };
+        };
+        return { lost: bits(report.lost), sights: plot.sights.map(read) };
+      }),
+  );
+  const total = (what) => parcels.reduce((sum, parcel) => sum + parcel[what], 0);
+  return {
+    agreement: toHex(id),
+    contract: contracts.agreement.address,
+    tile: terms.land[0].tile,
+    first_day: String(terms.first_day),
+    last_day: last,
+    // Only images of these days can prove that the forest stands.
+    proof_days: proofDays(String(terms.first_day), last),
+    references: seen_on.map(String).sort(),
+    has_radar: terms.radar,
+    money: {
+      amount: dollars(terms.amount),
+      advance: (dollars(terms.amount) * terms.advance_bps) / 10_000,
+      bounty: dollars(terms.bounty),
+    },
+    hectares: hectaresOf(forest.reduce((sum, count) => sum + count, 0)),
+    standing: total("standing"),
+    gone: total("gone"),
+    unseen: total("unseen"),
+    alarm,
+    parcels,
+  };
+}
+
+/** Prints where an agreement is, and returns it. */
 export async function describe(contracts, id) {
-  const { terms, forest } = await agreementOf(contracts, id);
-  const money = (units) => (Number(units) / Number(UNIT)).toLocaleString("en");
-  const { tile } = terms.land[0];
-  const hectares = Math.round(forest.reduce((sum, count) => sum + count, 0) * 0.36);
-  console.log(`Agreement ${toHex(id)}
-Land      ${hectares.toLocaleString("en")} hectares of forest in tile ${tile}, ${terms.land.length} parcels
-Period    ${terms.first_day} to ${terms.last_day}, with ${terms.radar ? "photos and radar" : "photos only"}
-Money     ${money(terms.amount)}, of which ${terms.advance_bps / 100} % in advance, and ${money(terms.bounty)} for a proof of loss`);
-  for (const { parcel, index, plot, report } of await plotsOf(contracts, id, terms.land)) {
-    const { kept, lost, unseen } = report.outcome;
-    const total = kept + lost + unseen;
-    const share = (count) => `${Math.round((100 * count) / total)} %`;
-    const place = `column ${parcel.column}, row ${parcel.row}`;
-    const state = plot.settled
-      ? "settled"
-      : `settles from ${new Date(Number(report.settles_at) * 1000).toISOString()} if nothing new happens`;
-    console.log(`Parcel ${index}  ${place}: ${share(kept)} standing, ${share(lost)} lost, ${share(unseen)} not seen
-          ${state}`);
-    for (const { day, still, gone } of plot.sights) {
-      console.log(`          photo ${day}: ${ones(still)} pixels standing, ${ones(gone)} gone`);
+  const state = await stateOf(contracts, id);
+  const { money, parcels, has_radar } = state;
+  const text = (sum) => sum.toLocaleString("en");
+  console.log(`Agreement ${state.agreement}
+Land      ${text(state.hectares)} hectares of forest in tile ${state.tile}, ${parcels.length} parcels
+Period    ${state.first_day} to ${state.last_day}, with ${has_radar ? "photos and radar" : "photos only"}
+Money     ${text(money.amount)}, of which ${text(money.advance)} in advance, and ${text(money.bounty)} for a proof of loss`);
+  for (const parcel of parcels) {
+    const { index, standing, gone, unseen, settled, settles_at } = parcel;
+    const share = (count) => `${Math.round((100 * count) / (standing + gone + unseen))} %`;
+    console.log(`Parcel ${index}  column ${parcel.column}, row ${parcel.row}: ${share(standing)} standing, ${share(gone)} lost, ${share(unseen)} not seen
+          ${settled ? "settled" : `settles from ${settles_at} if nothing new happens`}`);
+    for (const { day, standing, gone } of parcel.photos) {
+      console.log(`          photo ${day}: ${standing} pixels standing, ${gone} gone`);
     }
-    for (const day of plot.stood) console.log(`          radar ${day}: the whole parcel stands`);
+    for (const day of parcel.radar) console.log(`          radar ${day}: the whole parcel stands`);
   }
+  return state;
+}
+
+/** Hectares of a number of pixels of 60 m. */
+export function hectaresOf(pixels) {
+  return Math.round(pixels * 0.36);
+}
+
+/**
+ * Writes what happened to an agreement in `deployments/watched.json`, if it is there: the page and
+ * the report for donors link to these transactions, because the network forgets them in a week.
+ *
+ * @param suspects days of the photos that show a loss that nothing confirmed or answered yet: the
+ *   watcher looks at them again until something does
+ */
+export function record(id, steps, suspects) {
+  const file = "deployments/watched.json";
+  const watched = readJson(file);
+  const one = watched.find(({ agreement }) => agreement === toHex(id));
+  if (!one) return;
+  if (steps.length > 0) one.steps = [...(one.steps ?? []), ...steps];
+  if (suspects?.length > 0) one.suspects = suspects;
+  else if (suspects) delete one.suspects;
+  writeJson(file, watched);
 }
 
 /**
  * Moves the money of some parcels. Several of them fit in one transaction, but how many depends on
- * what the pictures showed: with too many, each half is tried alone.
+ * what the pictures showed: with too many, each half is tried alone. Returns the transactions.
  */
 export async function settlePlots(contracts, id, plots) {
-  if (plots.length > 10) {
-    await settlePlots(contracts, id, plots.slice(0, 10));
-    return settlePlots(contracts, id, plots.slice(10));
-  }
+  const both = async (at) => [
+    ...(await settlePlots(contracts, id, plots.slice(0, at))),
+    ...(await settlePlots(contracts, id, plots.slice(at))),
+  ];
+  if (plots.length > 10) return both(10);
   try {
     const { hash } = await contracts.agreement.send("settle", { id, plots });
     console.log(`Settled: parcels ${plots.join(", ")}\n  ${hash}`);
+    return [hash];
   } catch (error) {
     if (plots.length === 1) throw error;
-    const half = Math.ceil(plots.length / 2);
-    await settlePlots(contracts, id, plots.slice(0, half));
-    await settlePlots(contracts, id, plots.slice(half));
+    return both(Math.ceil(plots.length / 2));
   }
 }
 
@@ -181,7 +269,8 @@ export function openContracts(deployment, options, keypair) {
     new Contract(wasm[name], { ...options, contractId: deployment[name].address }, keypair, others);
   const [reader, test_dollar] = [open("reader"), open("test_dollar")];
   const radar = open("radar", [reader]);
-  return { reader, radar, test_dollar, agreement: open("agreement", [radar, test_dollar]) };
+  const agreement = open("agreement", [radar, test_dollar]);
+  return { reader, radar, test_dollar, agreement, example: open("example") };
 }
 
 /** A place of the demo, by its name. */

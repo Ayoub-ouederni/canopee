@@ -1,51 +1,89 @@
-import { useEffect, useRef, useState } from "react";
-import { daysAfter } from "../../../sdk/copernicus.js";
-import { ANSWER_DAYS } from "../../../sdk/rule.js";
+import { useState } from "react";
+import { withReward } from "../lib/facts";
+import { forestOf, latestOf, pendingOf, type Subject } from "../lib/following";
 import type { Agreement } from "../lib/game";
-import { forestOf, mapOf, type Subject } from "../lib/following";
-import { LANGUAGES, preferred, TEXTS, writer, type Texts } from "../lib/languages";
-import { alarmOf, proofDays, scout, send, type News, type Shot } from "../lib/scout";
+import { LANGUAGES, TEXTS, writer, type Language, type Texts, type Writer } from "../lib/languages";
+import { alarmOf, proofDays, SMALL, type Shot } from "../lib/scout";
 import type { World } from "../lib/world";
-import { dayOf, explain, explorer, hectares, short, today } from "../lib/words";
-import { withReward } from "./Money";
+import { dayOf, explorer, hectares, short, today } from "../lib/words";
 import { LandMap } from "./Plots";
+import { Scout } from "./Scout";
 
 interface Props {
   world: World;
   subject: Subject;
   agreement: Agreement;
+  language: Language;
+  onLanguage(language: Language): void;
   /** Something was sent: the agreement may have changed. */
   onSent(): void;
 }
 
-/** The same agreement for the village, on a phone: is everything fine, and is there something to do? */
-export function Village({ world, subject, agreement, onSent }: Props) {
-  const [language, setLanguage] = useState(preferred);
+/** The same agreement for the village, on a phone: does the forest stand, what to do, and when. */
+export function Village(props: Props) {
+  const { world, subject, agreement, language, onLanguage, onSent } = props;
+  const [shot, setShot] = useState<Shot>();
   const texts = TEXTS[language];
   const write = writer(language);
-  const { status, outcome, informer } = agreement;
+  const { status, informer } = agreement;
   const total = forestOf(agreement);
-  const [title, sentence] = headline(agreement, texts, write);
-  const now = withReward(agreement.now, informer);
-  const map = mapOf(agreement, subject);
   const isWatched = world.watched.some(({ agreement: id }) => id === agreement.id);
-  const tone = status === "over" ? (outcome.kept === total ? "good" : "closed") : status;
+  const latest = latestOf(agreement, subject, true);
+  const day = shot?.day ?? latest?.day;
+  const { tone, title, sentence, rows, isAsked } = situation(
+    agreement,
+    isWatched,
+    texts,
+    write,
+    shot,
+  );
+  const now = withReward(agreement.now, informer);
+  const { isDue } = pendingOf(agreement);
+  // Once the time is over, no image changes the money any more.
+  const later = isDue ? agreement.then : agreement.best;
   return (
     <div className="village-view" lang={language}>
       <div className="languages" role="group" aria-label="Language">
         {LANGUAGES.map(({ id, name }) => (
-          <button key={id} aria-pressed={id === language} onClick={() => setLanguage(id)}>
+          <button key={id} aria-pressed={id === language} onClick={() => onLanguage(id)}>
             {name}
           </button>
         ))}
       </div>
-      <h3>
-        {texts.yourForest}, {write.number(hectares(total))} {texts.hectares}
-      </h3>
       <div className={`state ${tone}`} role="status">
-        <h4>{title}</h4>
+        <h3>{title}</h3>
         <p>{sentence}</p>
       </div>
+      {rows.length > 0 && (
+        <dl className="todo">
+          {rows.map(([what, text]) => (
+            <div key={what}>
+              <dt>{what}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {status !== "over" && !isDue && (
+        <Scout
+          key={`${agreement.id} ${status}`}
+          world={world}
+          agreement={agreement}
+          texts={texts}
+          write={write}
+          isAsked={isAsked}
+          onShot={setShot}
+          onSent={onSent}
+        />
+      )}
+      <figure>
+        <LandMap plots={agreement.plots} view={shot?.view ?? latest?.view} isPlain={!!shot} />
+        <figcaption className="source">
+          {texts.yourForest}, {write.number(hectares(total))} {texts.hectares}
+          {day && `. ${texts.photo(write.day(day))}`}
+          {shot && `. ${texts.colours}`}
+        </figcaption>
+      </figure>
       <dl className="sums">
         <div>
           <dt>{texts.received}</dt>
@@ -55,157 +93,116 @@ export function Village({ world, subject, agreement, onSent }: Props) {
         </div>
         {status !== "over" && (
           <div>
-            <dt>{texts.expected}</dt>
+            <dt>{isDue ? texts.coming : texts.expected}</dt>
             <dd>
-              {write.number(agreement.amount - agreement.advance)} <small>{texts.dollars}</small>
+              {write.number(later.village - agreement.now.village)} <small>{texts.dollars}</small>
             </dd>
           </div>
         )}
       </dl>
-      <LandMap plots={agreement.plots} view={map?.view} />
-      {status !== "over" && (
-        <>
-          <Scout
-            key={`${agreement.id} ${status}`}
-            world={world}
-            agreement={agreement}
-            texts={texts}
-            write={write}
-            onSent={onSent}
-          />
-          {isWatched && status !== "alert" && <p>{texts.robot}</p>}
-        </>
-      )}
       <p className="source">
-        {texts.proof}{" "}
-        <a href={explorer.contract(agreement.contract)}>{short(agreement.contract)}</a>.{" "}
-        {texts.invented}
+        {texts.invented}{" "}
+        <a href={explorer.contract(agreement.contract)}>
+          {texts.proof} {short(agreement.contract)}
+        </a>
       </p>
     </div>
   );
 }
 
-type Writer = ReturnType<typeof writer>;
+/** Share of the forest that a photo must show standing before the big block gives its date. */
+const CLEAR = 0.9;
 
-function headline(agreement: Agreement, texts: Texts, write: Writer): [string, string] {
-  const { status, outcome, period, plots } = agreement;
+interface Situation {
+  tone: string;
+  title: string;
+  sentence: string;
+  /** The village has to show a photo. */
+  isAsked?: boolean;
+  /** What to do, and until when. */
+  rows: [string, string][];
+}
+
+export function situation(
+  agreement: Agreement,
+  isWatched: boolean,
+  texts: Texts,
+  write: Writer,
+  shot?: Shot,
+): Situation {
+  const { status, outcome, period, plots, references } = agreement;
   const total = forestOf(agreement);
   const kept = write.share(outcome.kept, total);
-  if (status === "over") return texts.over(kept);
-  const open = plots.filter(({ settled }) => !settled);
-  const settlesAt = Math.max(...open.map((plot) => plot.settlesAt));
+  if (status === "over") {
+    const tone = outcome.kept === total ? "good" : "closed";
+    return { tone, title: texts.over, sentence: texts.kept(kept), rows: [] };
+  }
+  const { lost, unseen, settlesAt, isDue } = pendingOf(agreement);
+  const [first, last] = proofDays(agreement);
+  const decide = texts.running(write.day(first), write.day(last));
   const alarm = alarmOf(agreement);
   if (alarm) {
-    const lost = write.share(outcome.lost, total);
-    const [first, last] = [daysAfter(alarm, 1), daysAfter(alarm, ANSWER_DAYS)].map(write.day);
-    const minutes = Math.max(1, Math.round((settlesAt - Date.now() / 1_000) / 60));
-    const left =
-      minutes < 90
-        ? texts.minutes(minutes)
-        : minutes < 48 * 60
-          ? texts.hours(Math.round(minutes / 60))
-          : texts.days(Math.round(minutes / 1_440));
-    return texts.alert(write.day(alarm), lost, first!, last!, left);
+    const [from, to] = (alarm.answer ?? []).map(write.day);
+    const answer = from && to ? texts.prove(from, to) : texts.tooLate;
+    const found = shot?.use === "answer" ? texts.found : shot?.use && texts.useful;
+    const before = texts.left(write.day(dayOf(settlesAt)), timeLeft(settlesAt, texts));
+    const rows: [string, string][] = [
+      [texts.what, found || answer],
+      [texts.before, before],
+    ];
+    if (unseen > 0) rows.push([texts.rest, decide]);
+    return {
+      tone: "alert",
+      title: texts.alert,
+      sentence: texts.alarm(write.day(alarm.day), write.share(lost, total)),
+      rows: isDue ? [[texts.when, texts.due]] : rows,
+    };
   }
-  if (outcome.kept > 0) return texts.proved(kept, write.day(dayOf(settlesAt)));
-  const [start, end] = period.map(String) as [string, string];
-  if (today() < start) return texts.soon(write.day(start), write.day(end));
-  const [first, last] = proofDays(agreement);
-  return texts.running(write.day(first), write.day(last));
-}
-
-interface ScoutProps {
-  world: World;
-  agreement: Agreement;
-  texts: Texts;
-  write: Writer;
-  onSent(): void;
-}
-
-/** A button that looks at the forest from space, and sends the photo if it helps. */
-function Scout({ world, agreement, texts, write, onSent }: ScoutProps) {
-  const [news, setNews] = useState<News[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  const [transaction, setTransaction] = useState<string>();
-  const isHere = useRef(true);
-  useEffect(() => {
-    isHere.current = true;
-    return () => void (isHere.current = false);
-  }, []);
-
-  const run = async (job: () => Promise<void>) => {
-    setBusy(true);
-    setProblem(undefined);
-    await job().catch((error) => setProblem(explain(error).text));
-    setBusy(false);
+  if (shot && shot.gone > SMALL * shot.total) {
+    const sentence = texts.alarm(write.day(shot.day), write.share(shot.gone, shot.total));
+    return { tone: "maybe", title: texts.maybe, sentence, rows: [[texts.what, texts.loss]] };
+  }
+  // The photos that opened the agreement showed a forest. The latest view of the trees counts.
+  const count = (pixels: boolean[]) => pixels.filter(Boolean).length;
+  const days = plots.flatMap(({ sights, stood }) => [
+    ...sights.filter(({ still, gone }) => count(still) > count(gone)).map(({ day }) => day),
+    ...stood,
+  ]);
+  // A photo that clouds half hide does not say that the forest stands.
+  if (shot && shot.still >= CLEAR * shot.total) days.push(shot.day);
+  const seen = [...references, ...days].sort().at(-1)!;
+  const isSeen = outcome.kept > 0;
+  const start = String(period[0]);
+  const isAsked = !isWatched && !isDue && unseen > 0 && today() >= first;
+  const what = shot?.use
+    ? texts.useful
+    : isAsked
+      ? texts.show
+      : isWatched && !isDue
+        ? texts.nothingRobot
+        : texts.nothingToDo;
+  const when = isDue
+    ? texts.due
+    : unseen === 0
+      ? texts.paid(write.day(dayOf(settlesAt)))
+      : today() < start
+        ? texts.soon(write.day(start), write.day(first), write.day(last))
+        : decide;
+  return {
+    tone: status,
+    isAsked,
+    title: texts.standing,
+    sentence: isSeen ? texts.proved(kept) : texts.image(write.day(seen)),
+    rows: [
+      [texts.what, what],
+      [texts.when, when],
+    ],
   };
-  const look = () =>
-    run(async () => {
-      setNews([]);
-      setTransaction(undefined);
-      for await (const one of scout(world, agreement)) {
-        if (!isHere.current) return;
-        // Each photo replaces what was said while it was opened.
-        setNews((news) => [...news.filter(({ kind }) => kind === "cloudy"), one]);
-      }
-    });
-  const share = (shot: Shot) =>
-    run(async () => {
-      setTransaction(await send(world, agreement, shot));
-      onSent();
-    });
-
-  const shot = news.flatMap((one) => (one.kind === "shot" ? one.shot : []))[0];
-  return (
-    <div className="scout" aria-live="polite">
-      {news.map((one) => (
-        <p key={"day" in one ? one.day : one.kind}>{tell(one, texts, write)}</p>
-      ))}
-      {shot && !shot.isUseful && (
-        <p>{shot.gone > 0 ? texts.loss : texts.tooEarly(write.day(proofDays(agreement)[0]))}</p>
-      )}
-      {shot?.isUseful && !transaction && (
-        <button className="main" disabled={busy} onClick={() => share(shot)}>
-          {busy ? texts.sending : texts.send}
-        </button>
-      )}
-      {transaction && (
-        <p>
-          <b className="is-forest">{texts.sent}</b>{" "}
-          <a href={explorer.transaction(transaction)}>{texts.proof}</a>
-        </p>
-      )}
-      {problem && <p className="problem">{problem}</p>}
-      {!shot && (
-        <>
-          <button className="main" disabled={busy} onClick={look}>
-            {agreement.status === "alert" ? texts.answer : texts.look}
-          </button>
-          <small>{texts.weight}</small>
-        </>
-      )}
-    </div>
-  );
 }
 
-function tell(news: News, texts: Texts, write: Writer): string {
-  switch (news.kind) {
-    case "searching":
-      return texts.searching;
-    case "opening":
-      return texts.opening(write.day(news.day));
-    case "cloudy":
-      return texts.cloudy(write.day(news.day));
-    case "nothing":
-      return texts.nothing(write.day(news.since));
-    case "shot": {
-      const { day, still, gone, total } = news.shot;
-      const [stands, isGone, isHidden] = [still, gone, total - still - gone].map((count) =>
-        write.share(count, total),
-      );
-      const hidden = still + gone < total ? isHidden : undefined;
-      return texts.shown(write.day(day), stands!, isGone!, hidden);
-    }
-  }
+function timeLeft(time: number, texts: Texts): string {
+  const minutes = Math.max(1, Math.round((time - Date.now() / 1_000) / 60));
+  if (minutes < 90) return texts.minutes(minutes);
+  if (minutes < 48 * 60) return texts.hours(Math.round(minutes / 60));
+  return texts.days(Math.round(minutes / 1_440));
 }
