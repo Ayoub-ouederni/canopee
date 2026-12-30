@@ -90,7 +90,7 @@ impl Parcel {
     /// The five letters of the name of the tile. The SDK only gives them inside of a serialised
     /// value: a type and a length of 4 bytes each, then the letters.
     pub fn letters(&self, env: &Env) -> Option<[u8; 5]> {
-        let text = self.tile.to_xdr(env);
+        let text = self.tile.clone().to_xdr(env);
         let mut start = [0; 13];
         if text.len() < start.len() as u32 {
             return None;
