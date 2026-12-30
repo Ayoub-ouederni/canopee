@@ -196,10 +196,7 @@ impl AgreementContract {
             let usual = &mut past.usual[index as usize];
             if !terms.despite_losses {
                 let lost = land::lost(&env, &parcel, past.seen_on.iter().min().unwrap_or(0));
-                for (_, usual) in (0..).zip(&mut *usual).filter(|(pixel, _)| lost.contains(*pixel))
-                {
-                    *usual = 0;
-                }
+                lost.iter().for_each(|pixel| usual[pixel as usize] = 0);
             }
             let count = forest(usual).count();
             if 100 * count < FOREST_SHARE * size(&parcel) {
@@ -209,7 +206,7 @@ impl AgreementContract {
             let usual = Bytes::from_slice(&env, &usual[..size(&parcel) as usize]);
             let (sights, stood) = (Vec::new(&env), Vec::new(&env));
             let plot = Plot { usual, sights, stood, settled: false };
-            save_plot(&env, &id, index, &plot);
+            save(&env, &Storage::Plot(id.clone(), index), &plot);
         }
         let agreement = Agreement {
             created_at: env.ledger().timestamp(),
@@ -262,7 +259,7 @@ impl AgreementContract {
         if day < terms.first_day || after > if terms.radar { AGAIN_DAYS } else { ANSWER_DAYS } {
             return Err(AgreementError::OutsidePeriod);
         }
-        let (mut still, mut gone) = compare(&usual(&state.usual), &index(&seen.index));
+        let (mut still, mut gone) = compare(&usual(&state.plot.usual), &index(&seen.index));
         if after > ANSWER_DAYS {
             still = Pixels::NONE;
         }
@@ -282,7 +279,7 @@ impl AgreementContract {
             if terms.radar && refusal != AgreementError::OutOfSeason {
                 again = gone;
             }
-            let confirms = !again.and(&lost_before(&state, day)).is_empty();
+            let confirms = !again.and(&lost_before(&state.looks, day)).is_empty();
             if still.is_empty() && !confirms && !gone.is_empty() {
                 return Err(refusal);
             }
@@ -293,17 +290,9 @@ impl AgreementContract {
         }
 
         let certified = seen.certified && !agreement.own_readers;
-        let bits = |pixels: Pixels| pixels.write(&env, size(&parcel));
-        let sight = Sight {
-            day,
-            still: bits(still),
-            gone: bits(gone),
-            again: if again.is_empty() { Bytes::new(&env) } else { bits(again) },
-            by: reporter,
-            certified,
-        };
-        remember(&env, &mut state.sights, sight, size(&parcel));
-        save_sights(&env, &id, plot, terms, &state.sights, day);
+        let shown = Seen { day: number(day), still, gone, again };
+        remember(&mut state.looks, Look { day, shown, by: reporter, certified });
+        save_looks(&env, &id, plot, terms, &state, day);
         let (outcome, _) = outcome(terms, &state);
         let (still, gone) = (still.count(), gone.count());
         Shown { id, plot, day, still, gone, outcome }.publish(&env);
@@ -328,7 +317,7 @@ impl AgreementContract {
             return Err(AgreementError::NoRadar);
         }
         let parcel = terms.land.get(plot).ok_or(AgreementError::UnknownPlot)?;
-        let forest = forest(&usual(&state.usual)).write(&env, size(&parcel));
+        let forest = forest(&usual(&state.plot.usual)).write(&env, size(&parcel));
         let change = RadarClient::new(&env, &agreement.readers.radar).change(&Comparison {
             parcel,
             forest,
@@ -348,9 +337,9 @@ impl AgreementContract {
         if change.amount as u64 > STANDING {
             return Err(AgreementError::ChangedOnRadar);
         }
-        if let Err(at) = state.stood.binary_search(day) {
-            state.stood.insert(at, day);
-            save_plot(&env, &id, plot, &state);
+        if let Err(at) = state.plot.stood.binary_search(day) {
+            state.plot.stood.insert(at, day);
+            save(&env, &Storage::Plot(id.clone(), plot), &state.plot);
         }
         let (outcome, _) = outcome(terms, &state);
         Stood { id, plot, day, change: change.amount, outcome }.publish(&env);
@@ -371,30 +360,31 @@ impl AgreementContract {
         let mut outcomes = Vec::new(&env);
         let mut bill = money::Bill::new(&agreement);
         for index in plots.iter() {
-            let mut plot = load_plot(&env, &id, terms, index)?;
-            if plot.settled {
+            let mut state = load_state(&env, &id, terms, index)?;
+            if state.plot.settled {
                 return Err(AgreementError::AlreadySettled);
             }
-            let (outcome, verdict) = outcome(terms, &plot);
+            let (outcome, verdict) = outcome(terms, &state);
             if now < settles_at(&agreement, &outcome, &verdict) {
                 return Err(AgreementError::TooEarly);
             }
-            plot.settled = true;
-            save_plot(&env, &id, index, &plot);
+            state.plot.settled = true;
+            save(&env, &Storage::Plot(id.clone(), index), &state.plot);
 
             let parcel = terms.land.get(index).ok_or(AgreementError::UnknownPlot)?;
-            let proofs = plot.sights.iter().zip(verdict.proved);
-            let proofs: alloc::vec::Vec<(Sight, Pixels)> =
-                proofs.filter(|(_, lost)| !lost.is_empty()).collect();
-            let (to_community, to_payer, to_reporters) = bill.add(index, outcome, &proofs);
+            let proofs = || {
+                let all = state.looks.iter().zip(&verdict.proved);
+                all.filter(|(_, lost)| !lost.is_empty())
+            };
+            let reporters = proofs().map(|(look, lost)| (look.by.clone(), lost.count())).collect();
+            let (to_community, to_payer, to_reporters) = bill.add(index, outcome, reporters);
             // The memory of the land is for everyone, so it asks for more than the money does.
-            let sure = |sight: &Sight| sight.certified && in_season(sight.day, &agreement.seen_on);
-            let proofs: alloc::vec::Vec<(u32, Pixels)> = proofs
-                .iter()
-                .filter(|(by, _)| sure(by))
-                .map(|(by, lost)| (by.day, *lost))
+            let sure = |look: &Look| look.certified && in_season(look.day, &agreement.seen_on);
+            let losses: alloc::vec::Vec<(u32, Pixels)> = proofs()
+                .filter(|(look, _)| sure(look))
+                .map(|(look, lost)| (look.day, *lost))
                 .collect();
-            land::record_lost(&env, &parcel, &proofs);
+            land::record_lost(&env, &parcel, &losses);
             Settled { id: id.clone(), plot: index, outcome, to_community, to_payer, to_reporters }
                 .publish(&env);
             outcomes.push_back(outcome);
@@ -474,7 +464,7 @@ impl AgreementContract {
         keep_entry_alive(&env, &Storage::Agreement(id.clone()));
         for plot in 0..agreement.terms.land.len() {
             keep_entry_alive(&env, &Storage::Plot(id.clone(), plot));
-            for entry in pages(&id, &agreement.terms, plot) {
+            for entry in page_entries(&id, &agreement.terms, plot) {
                 if env.storage().persistent().has(&entry) {
                     keep_entry_alive(&env, &entry);
                 }
@@ -488,19 +478,24 @@ impl AgreementContract {
     }
 
     pub fn plot(env: Env, id: BytesN<32>, plot: u32) -> Option<Plot> {
-        let agreement = Self::agreement(env.clone(), id.clone())?;
-        load_plot(&env, &id, &agreement.terms, plot).ok()
+        let terms = Self::agreement(env.clone(), id.clone())?.terms;
+        let mut known: Plot = env.storage().persistent().get(&Storage::Plot(id.clone(), plot))?;
+        for page in pages(&env, &id, &terms, plot) {
+            known.sights.append(&page);
+        }
+        Some(known)
     }
 
     /// What is known of a parcel today, and when its money can move.
     pub fn report(env: Env, id: BytesN<32>, plot: u32) -> Result<Report, AgreementError> {
         let agreement = load(&env, &id)?;
-        let state = load_plot(&env, &id, &agreement.terms, plot)?;
+        let state = load_state(&env, &id, &agreement.terms, plot)?;
         let (outcome, verdict) = outcome(&agreement.terms, &state);
-        let bits = |pixels: &Pixels| pixels.write(&env, state.usual.len());
+        let usual = usual(&state.plot.usual);
+        let bits = |pixels: &Pixels| pixels.write(&env, state.plot.usual.len());
         Ok(Report {
             outcome,
-            forest: bits(&forest(&usual(&state.usual))),
+            forest: bits(&forest(&usual)),
             kept: bits(&verdict.kept),
             lost: bits(&verdict.lost),
             losses_until: losses_until(&agreement),
@@ -610,52 +605,48 @@ fn look(
     answers.first().flatten().ok_or(AgreementError::PictureNotRead)
 }
 
+/// A parcel, out of the storage. Reading what the pictures showed costs a lot, so it is done once.
+struct State {
+    /// Its `sights` are empty: they are in `looks`.
+    plot: Plot,
+    /// Oldest day first, each day once.
+    looks: alloc::vec::Vec<Look>,
+}
+
+/// The same as [`Sight`], out of the storage.
+struct Look {
+    day: u32,
+    shown: Seen,
+    by: Address,
+    certified: bool,
+}
+
 /// Adds what a picture shows, in the order of the days. Pictures of the same day complete each other.
-fn remember(env: &Env, sights: &mut Vec<Sight>, new: Sight, pixels: u32) {
-    let at = sights.iter().position(|sight| sight.day >= new.day);
-    let at = at.map_or(sights.len(), |at| at as u32);
-    match sights.get(at).filter(|sight| sight.day == new.day) {
+fn remember(looks: &mut alloc::vec::Vec<Look>, new: Look) {
+    let at = looks.partition_point(|look| look.day < new.day);
+    match looks.get_mut(at).filter(|look| look.day == new.day) {
         Some(known) => {
-            let both = |a, b| Pixels::read(a).or(&Pixels::read(b)).write(env, pixels);
-            sights.set(
-                at,
-                Sight {
-                    still: both(&known.still, &new.still),
-                    gone: both(&known.gone, &new.gone),
-                    again: match known.again.len() + new.again.len() {
-                        0 => known.again,
-                        _ => both(&known.again, &new.again),
-                    },
-                    certified: known.certified && new.certified,
-                    ..known
-                },
-            );
+            let (shown, more) = (&mut known.shown, new.shown);
+            shown.still = shown.still.or(&more.still);
+            shown.gone = shown.gone.or(&more.gone);
+            shown.again = shown.again.or(&more.again);
+            known.certified &= new.certified;
         }
-        None => sights.insert(at, new),
+        None => looks.insert(at, new),
     }
 }
 
 /// Pixels that a picture of the [`AGAIN_DAYS`] before a day showed gone.
-fn lost_before(plot: &Plot, day: u32) -> Pixels {
-    let recent = |sight: &Sight| sight.day < day && number(day) - number(sight.day) <= AGAIN_DAYS;
-    let lost = plot.sights.iter().filter(recent).map(|sight| Pixels::read(&sight.gone));
-    lost.fold(Pixels::NONE, |all, more| all.or(&more))
+fn lost_before(looks: &[Look], day: u32) -> Pixels {
+    let recent = |look: &&Look| look.day < day && number(day) - look.shown.day <= AGAIN_DAYS;
+    looks.iter().filter(recent).fold(Pixels::NONE, |all, look| all.or(&look.shown.gone))
 }
 
 /// What the pictures brought so far say.
-fn outcome(terms: &Terms, plot: &Plot) -> (Outcome, Verdict) {
-    let forest = forest(&usual(&plot.usual));
-    let days: alloc::vec::Vec<Seen> = plot
-        .sights
-        .iter()
-        .map(|sight| Seen {
-            day: number(sight.day),
-            still: Pixels::read(&sight.still),
-            gone: Pixels::read(&sight.gone),
-            again: Pixels::read(&sight.again),
-        })
-        .collect();
-    let stood: alloc::vec::Vec<u32> = plot.stood.iter().map(number).collect();
+fn outcome(terms: &Terms, state: &State) -> (Outcome, Verdict) {
+    let forest = forest(&usual(&state.plot.usual));
+    let days: alloc::vec::Vec<Seen> = state.looks.iter().map(|look| look.shown).collect();
+    let stood: alloc::vec::Vec<u32> = state.plot.stood.iter().map(number).collect();
     let verdict = judge(&forest, &days, &stood, number(terms.last_day));
     let (kept, lost) = (verdict.kept.count(), verdict.lost.count());
     (Outcome { kept, lost, unseen: forest.count() - kept - lost }, verdict)
@@ -721,55 +712,72 @@ fn load(env: &Env, id: &BytesN<32>) -> Result<Agreement, AgreementError> {
     env.storage().persistent().get(&entry).ok_or(AgreementError::UnknownAgreement)
 }
 
-/// A parcel, with all that the pictures showed.
-fn load_plot(env: &Env, id: &BytesN<32>, terms: &Terms, plot: u32) -> Result<Plot, AgreementError> {
-    let entry = Storage::Plot(id.clone(), plot);
-    let known: Option<Plot> = env.storage().persistent().get(&entry);
-    let mut known = known.ok_or(AgreementError::UnknownPlot)?;
-    for entry in pages(id, terms, plot) {
-        if let Some(page) = env.storage().persistent().get(&entry) {
-            known.sights.append(&page);
-        }
-    }
-    Ok(known)
-}
-
-/// Saves a parcel. What the pictures showed has its own entries: see [`save_sights`].
-fn save_plot(env: &Env, id: &BytesN<32>, index: u32, plot: &Plot) {
-    let plot = Plot { sights: Vec::new(env), ..plot.clone() };
-    save(env, &Storage::Plot(id.clone(), index), &plot);
-}
-
-/// Saves the page of the pictures around a day.
-fn save_sights(
+fn load_state(
     env: &Env,
     id: &BytesN<32>,
-    plot: u32,
     terms: &Terms,
-    sights: &Vec<Sight>,
-    day: u32,
-) {
-    let page = page(terms, day);
-    let sights = sights.iter().filter(|sight| self::page(terms, sight.day) == page);
-    save(env, &Storage::Sights(id.clone(), plot, page), &Vec::from_iter(env, sights));
+    plot: u32,
+) -> Result<State, AgreementError> {
+    let known: Option<Plot> = env.storage().persistent().get(&Storage::Plot(id.clone(), plot));
+    let read = |sight: Sight| Look {
+        day: sight.day,
+        shown: Seen {
+            day: number(sight.day),
+            still: Pixels::read(&sight.still),
+            gone: Pixels::read(&sight.gone),
+            again: Pixels::read(&sight.again),
+        },
+        by: sight.by,
+        certified: sight.certified,
+    };
+    Ok(State {
+        plot: known.ok_or(AgreementError::UnknownPlot)?,
+        looks: pages(env, id, terms, plot).flat_map(|page| page.into_iter().map(read)).collect(),
+    })
 }
 
-fn page(terms: &Terms, day: u32) -> u32 {
-    (number(day) - number(terms.first_day)) / PAGE_DAYS
+/// Saves what the pictures showed, in the page of this day.
+fn save_looks(env: &Env, id: &BytesN<32>, plot: u32, terms: &Terms, state: &State, day: u32) {
+    let bits = |pixels: &Pixels| pixels.write(env, state.plot.usual.len());
+    let write = |look: &Look| Sight {
+        day: look.day,
+        still: bits(&look.shown.still),
+        gone: bits(&look.shown.gone),
+        again: if look.shown.again.is_empty() { Bytes::new(env) } else { bits(&look.shown.again) },
+        by: look.by.clone(),
+        certified: look.certified,
+    };
+    let page_of = |day: u32| (day - number(terms.first_day)) / PAGE_DAYS;
+    let page = page_of(number(day));
+    let looks = state.looks.iter().filter(|look| page_of(look.shown.day) == page);
+    let sights = Vec::from_iter(env, looks.map(write));
+    save(env, &Storage::Sights(id.clone(), plot, page), &sights);
 }
 
-/// All the entries that what the pictures showed can have, oldest first.
-fn pages(id: &BytesN<32>, terms: &Terms, plot: u32) -> impl Iterator<Item = Storage> {
-    let last = (number(terms.last_day) + AGAIN_DAYS - number(terms.first_day)) / PAGE_DAYS;
-    let id = id.clone();
-    (0..=last).map(move |page| Storage::Sights(id.clone(), plot, page))
+/// What the pictures showed of a parcel, in pages of [`PAGE_DAYS`] days, oldest first.
+fn pages<'a>(
+    env: &'a Env,
+    id: &'a BytesN<32>,
+    terms: &Terms,
+    plot: u32,
+) -> impl Iterator<Item = Vec<Sight>> + 'a {
+    page_entries(id, terms, plot).filter_map(|entry| env.storage().persistent().get(&entry))
+}
+
+fn page_entries<'a>(
+    id: &'a BytesN<32>,
+    terms: &Terms,
+    plot: u32,
+) -> impl Iterator<Item = Storage> + 'a {
+    let days = number(terms.last_day) + AGAIN_DAYS - number(terms.first_day);
+    (0..=days / PAGE_DAYS).map(move |page| Storage::Sights(id.clone(), plot, page))
 }
 
 /// A parcel that still accepts pictures.
-fn load_open(env: &Env, id: &BytesN<32>, plot: u32) -> Result<(Agreement, Plot), AgreementError> {
+fn load_open(env: &Env, id: &BytesN<32>, plot: u32) -> Result<(Agreement, State), AgreementError> {
     let agreement = load(env, id)?;
-    let state = load_plot(env, id, &agreement.terms, plot)?;
-    if state.settled {
+    let state = load_state(env, id, &agreement.terms, plot)?;
+    if state.plot.settled {
         return Err(AgreementError::AlreadySettled);
     }
     if env.ledger().timestamp() >= answers_until(&agreement) {

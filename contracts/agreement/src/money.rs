@@ -1,7 +1,6 @@
 //! How much everyone gets, and every payment of the contract.
 
-use crate::pixels::Pixels;
-use crate::types::{Agreement, Outcome, Sight, Terms};
+use crate::types::{Agreement, Outcome, Terms};
 use crate::{save, Storage};
 use alloc::vec::Vec;
 use core::cmp::Reverse;
@@ -47,12 +46,13 @@ impl<'a> Bill<'a> {
     }
 
     /// Adds a parcel, and returns the money that goes to the community, to the payer and to the
-    /// reporters. The three together are always the whole money locked for this parcel.
+    /// reporters. The three together are always the whole money locked for this parcel. `proofs` has
+    /// one line per picture that proved a loss, the oldest first: who brought it, and how many pixels.
     pub fn add(
         &mut self,
         plot: u32,
         outcome: Outcome,
-        proofs: &[(Sight, Pixels)],
+        proofs: Vec<(Address, u32)>,
     ) -> (i128, i128, i128) {
         let terms = &self.agreement.terms;
         let before: u32 = self.agreement.forest.iter().take(plot as usize).sum();
@@ -88,15 +88,21 @@ impl<'a> Bill<'a> {
 }
 
 /// How many lost pixels each reporter proved, for those who proved the most.
-fn best(proofs: &[(Sight, Pixels)]) -> Vec<(Address, u32)> {
-    let mut reporters = Vec::new();
-    for (sight, lost) in proofs {
-        add(&mut reporters, &sight.by, lost.count());
+fn best(proofs: Vec<(Address, u32)>) -> Vec<(Address, u32)> {
+    let mut proofs: Vec<(usize, (Address, u32))> = proofs.into_iter().enumerate().collect();
+    // Once sorted, the proofs of a person are side by side. Looking for each person among all the
+    // others would cost too much: there can be one per day.
+    proofs.sort_by(|(_, (a, _)), (_, (b, _))| a.cmp(b));
+    let mut reporters: Vec<(usize, (Address, u32))> = Vec::new();
+    for (at, (by, lost)) in proofs {
+        match reporters.last_mut() {
+            Some((_, (known, total))) if *known == by => *total += lost,
+            _ => reporters.push((at, (by, lost))),
+        }
     }
     // With as many pixels, whoever has the oldest picture comes first.
-    reporters.sort_by_key(|(_, lost)| Reverse(*lost));
-    reporters.truncate(MOST_REPORTERS);
-    reporters
+    reporters.sort_by_key(|(at, (_, lost))| (Reverse(*lost), *at));
+    reporters.into_iter().take(MOST_REPORTERS).map(|(_, reporter)| reporter).collect()
 }
 
 fn add<T: AddAssign>(totals: &mut Vec<(Address, T)>, owner: &Address, more: T) {

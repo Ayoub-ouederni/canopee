@@ -136,12 +136,12 @@ Measured on the compiled contracts, with the limits of the network: 400 million 
 | 24 × 24 pixels, receipt known | 75–113, or 226–240 |
 | Read a radar image, one band, 60 to 70 lines | 39–69, and 78 to 88 KB sent. One step for a side of 9 pixels, two for 16, three for 24 |
 | Accept a new certificate | 27–45, or 111 with an intermediate one |
-| Open an agreement on 1 parcel / on 50 parcels of 24 × 24 | 2 / 141, and 50 KB written |
+| Open an agreement on 1 parcel / on 50 parcels of 24 × 24 | 3 / 139, and 50 KB written |
 | Bring a photo, or the radar, once it was read | 1–3 |
 | Settle 1 parcel of 9 × 9 | 1 |
-| Settle 1 / 5 / 10 parcels of 24 × 24 | 6 / 18 / 33 |
+| Settle 1 / 5 / 10 parcels of 24 × 24 | 6 / 14 / 26 |
 
-**Nobody can block an agreement by filling it.** The worst that we found: a stranger brings a different loss with each account and each day. Bringing one never costs more than 37 million instructions, and settling the parcel afterwards takes 106 million and 17 entries written. Before we put a limit on both lists, it took 263 million and 175 entries, close to the 200 allowed.
+**Nobody can block an agreement by filling it.** The worst that we found: a stranger brings a photo every day for 14 months, each with another account and another loss. Bringing one never costs more than 37 million instructions, and settling the parcel afterwards takes 104 million and 17 entries written. Opening an agreement on 45 parcels around this land then takes 233 million. Our first versions failed this test: one was full after 200 photos, and the next one needed 683 million to settle, more than the network allows.
 
 On the test network, reading a radar image costs about 0.09 XLM (0.32 the first time), a photo 0.02 to 0.22, opening an agreement 0.9 to 1.2, and settling almost nothing, or 0.36 when a loss is written in the memory of the land.
 

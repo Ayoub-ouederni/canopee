@@ -11,16 +11,18 @@
 //! the pixels are not the same ones, so there a loss stays in its zone.
 
 use crate::judge::ANSWER_DAYS;
-use crate::pixels::Pixels;
+use crate::pixels::{Pixels, FIRST};
 use crate::types::{AgreementError, Loss};
-use crate::{number, save, Storage, MAX_PLOTS};
+use crate::{number, save, size, Storage, MAX_PLOTS};
+use alloc::boxed::Box;
 use canopee_core::radar::ground::Grid;
 use canopee_reader_interface::Parcel;
-use soroban_sdk::{BytesN, Env, Vec};
+use soroban_sdk::{Bytes, Env, Vec};
 
 /// Lost pixels are stored by squares of 64 x 64.
 const SQUARE: u32 = 64;
-const BYTES: usize = (SQUARE * SQUARE / 8) as usize;
+/// A row of a square, as the bits of a number.
+type Rows = [u64; SQUARE as usize];
 /// Losses that a square remembers one by one. A parcel can touch four squares, and settling it writes
 /// them all in one transaction.
 const MOST_LOSSES: usize = 20;
@@ -52,14 +54,14 @@ pub fn check(env: &Env, land: &Vec<Parcel>) -> Result<(), AgreementError> {
 /// Pixels of a parcel that were lost in any past agreement, on this day or later.
 pub fn lost(env: &Env, parcel: &Parcel, since: u32) -> Pixels {
     let mut lost = Pixels::NONE;
-    for_each_square(env, parcel, |entry, inside| {
-        let mut square = [0; BYTES];
-        for loss in load(env, entry).iter().filter(|loss| loss.day >= since) {
-            add(&mut square, &loss.pixels);
+    for_each_square(env, parcel, |square| {
+        let mut all = [0; SQUARE as usize];
+        for loss in load(env, &square.entry).iter().filter(|loss| loss.day >= since) {
+            add(&mut all, &loss.pixels);
         }
-        for (pixel, bit) in inside {
-            if square[(bit / 8) as usize] & (0x80 >> (bit % 8)) != 0 {
-                lost.insert(*pixel);
+        for pixel in 0..size(parcel) {
+            if square.place(pixel).is_some_and(|(row, bit)| all[row] & bit != 0) {
+                lost.insert(pixel);
             }
         }
     });
@@ -68,24 +70,24 @@ pub fn lost(env: &Env, parcel: &Parcel, since: u32) -> Pixels {
 
 /// Remembers which pixels the picture of each of these days proved lost.
 pub fn record_lost(env: &Env, parcel: &Parcel, proofs: &[(u32, Pixels)]) {
-    for_each_square(env, parcel, |entry, inside| {
-        let here = proofs.iter().map(|(day, lost)| (day, square_of(lost, inside)));
-        let mut here = here.filter(|(_, pixels)| *pixels != [0; BYTES]).peekable();
+    for_each_square(env, parcel, |square| {
+        let here = proofs.iter().filter_map(|(day, lost)| Some((*day, square.part(lost)?)));
+        let mut here = here.peekable();
         if here.peek().is_none() {
             return;
         }
-        let mut losses = load(env, entry);
+        let mut losses = load(env, &square.entry);
         for (day, pixels) in here {
-            let at = losses.partition_point(|loss| loss.day < *day);
-            match losses.get_mut(at).filter(|loss| loss.first_day <= *day) {
+            let at = losses.partition_point(|loss| loss.day < day);
+            match losses.get_mut(at).filter(|loss| loss.first_day <= day) {
                 Some(known) => add(&mut known.pixels, &pixels),
-                None => losses.insert(at, Lost { first_day: *day, day: *day, pixels }),
+                None => losses.insert(at, Lost { first_day: day, day, pixels }),
             }
             if losses.len() > MOST_LOSSES {
                 put_closest_together(&mut losses);
             }
         }
-        store(env, entry, &losses);
+        store(env, &square.entry, &losses);
     });
 }
 
@@ -104,13 +106,13 @@ fn put_closest_together(losses: &mut alloc::vec::Vec<Lost>) {
 /// were any.
 pub fn restore(env: &Env, parcel: &Parcel, day: u32, standing: &Pixels) -> bool {
     let mut restored = false;
-    for_each_square(env, parcel, |entry, inside| {
-        let standing = square_of(standing, inside);
-        let mut losses = load(env, entry);
+    for_each_square(env, parcel, |square| {
+        let Some(standing) = square.part(standing) else { return };
+        let mut losses = load(env, &square.entry);
         let mut changed = false;
         for loss in &mut losses {
             if day > loss.day && number(day) - number(loss.first_day) <= ANSWER_DAYS {
-                for (lost, still) in loss.pixels.iter_mut().zip(standing) {
+                for (lost, still) in loss.pixels.iter_mut().zip(*standing) {
                     changed |= *lost & still != 0;
                     *lost &= !still;
                 }
@@ -118,8 +120,8 @@ pub fn restore(env: &Env, parcel: &Parcel, day: u32, standing: &Pixels) -> bool 
         }
         if changed {
             restored = true;
-            losses.retain(|loss| loss.pixels != [0; BYTES]);
-            store(env, entry, &losses);
+            losses.retain(|loss| loss.pixels.iter().any(|row| *row != 0));
+            store(env, &square.entry, &losses);
         }
     });
     restored
@@ -129,16 +131,17 @@ pub fn restore(env: &Env, parcel: &Parcel, day: u32, standing: &Pixels) -> bool 
 struct Lost {
     first_day: u32,
     day: u32,
-    pixels: [u8; BYTES],
+    pixels: Box<Rows>,
 }
 
 /// Losses known in a square, oldest first.
 fn load(env: &Env, entry: &Storage) -> alloc::vec::Vec<Lost> {
     let known: Option<Vec<Loss>> = env.storage().persistent().get(entry);
-    let read = |loss: Loss| Lost {
-        first_day: loss.first_day,
-        day: loss.day,
-        pixels: loss.pixels.to_array(),
+    let read = |loss: Loss| {
+        let mut rows = [[0; 8]; SQUARE as usize];
+        Bytes::from(loss.pixels).copy_into_slice(rows.as_flattened_mut());
+        let pixels = Box::new(rows.map(u64::from_be_bytes));
+        Lost { first_day: loss.first_day, day: loss.day, pixels }
     };
     known.map_or_else(alloc::vec::Vec::new, |known| known.iter().map(read).collect())
 }
@@ -148,25 +151,17 @@ fn store(env: &Env, entry: &Storage, losses: &[Lost]) {
         env.storage().persistent().remove(entry);
         return;
     }
-    let write = |loss: &Lost| Loss {
-        first_day: loss.first_day,
-        day: loss.day,
-        pixels: BytesN::from_array(env, &loss.pixels),
+    let write = |loss: &Lost| {
+        let rows = loss.pixels.map(u64::to_be_bytes);
+        let pixels = Bytes::from_slice(env, rows.as_flattened());
+        let pixels = pixels.try_into().expect("a square has 512 bytes");
+        Loss { first_day: loss.first_day, day: loss.day, pixels }
     };
     save(env, entry, &Vec::from_iter(env, losses.iter().map(write)));
 }
 
-fn add(all: &mut [u8; BYTES], more: &[u8; BYTES]) {
+fn add(all: &mut Rows, more: &Rows) {
     all.iter_mut().zip(more).for_each(|(all, more)| *all |= more);
-}
-
-/// The pixels of a parcel that are in a square, numbered as the square does.
-fn square_of(pixels: &Pixels, inside: &[(u32, u32)]) -> [u8; BYTES] {
-    let mut square = [0; BYTES];
-    for (_, bit) in inside.iter().filter(|(pixel, _)| pixels.contains(*pixel)) {
-        square[(bit / 8) as usize] |= 0x80 >> (bit % 8);
-    }
-    square
 }
 
 /// Where a parcel is in its zone of the globe, in pixels.
@@ -191,24 +186,49 @@ impl Ground {
     }
 }
 
-/// Calls `visit` for each square that the parcel touches, with the pixels of the parcel inside it:
-/// their number in the parcel, and their number in the square.
-fn for_each_square(env: &Env, parcel: &Parcel, mut visit: impl FnMut(&Storage, &[(u32, u32)])) {
+/// A square that a parcel touches.
+struct Square<'a> {
+    entry: Storage,
+    /// From the first pixel of the square to the first one of the parcel. One of them can be before
+    /// the other.
+    columns: i32,
+    rows: i32,
+    parcel: &'a Parcel,
+}
+
+impl Square<'_> {
+    /// The row of the square, and the bit in this row, of a pixel of the parcel. Nothing if it is in
+    /// another square.
+    fn place(&self, pixel: u32) -> Option<(usize, u64)> {
+        let inside = |from: i32, more: u32| from.checked_add_unsigned(more)?.try_into().ok();
+        let row: u32 = inside(self.rows, pixel / self.parcel.width)?;
+        let column: u32 = inside(self.columns, pixel % self.parcel.width)?;
+        (row < SQUARE && column < SQUARE).then(|| (row as usize, FIRST >> column))
+    }
+
+    /// The pixels of the parcel that are in this square, if there are any.
+    fn part(&self, pixels: &Pixels) -> Option<Box<Rows>> {
+        let mut part: Option<Box<Rows>> = None;
+        for (row, bit) in pixels.iter().filter_map(|pixel| self.place(pixel)) {
+            part.get_or_insert_with(|| Box::new([0; SQUARE as usize]))[row] |= bit;
+        }
+        part
+    }
+}
+
+fn for_each_square(env: &Env, parcel: &Parcel, mut visit: impl FnMut(&Square)) {
     // No picture can show a parcel of a tile that does not exist.
     let Some(Ground { meridian, column: left, row: top }) = Ground::of(env, parcel) else { return };
     let (right, bottom) = (left + parcel.width, top + parcel.height);
-    for square_row in top / SQUARE..bottom.div_ceil(SQUARE) {
-        for square_column in left / SQUARE..right.div_ceil(SQUARE) {
-            let (x, y) = (square_column * SQUARE, square_row * SQUARE);
-            let columns = left.max(x)..right.min(x + SQUARE);
-            let inside = (top.max(y)..bottom.min(y + SQUARE)).flat_map(|row| {
-                columns.clone().map(move |column| {
-                    let in_parcel = (row - top) * parcel.width + column - left;
-                    (in_parcel, (row - y) * SQUARE + column - x)
-                })
+    for row in top / SQUARE..bottom.div_ceil(SQUARE) {
+        for column in left / SQUARE..right.div_ceil(SQUARE) {
+            let from = |square: u32, parcel: u32| parcel as i32 - (square * SQUARE) as i32;
+            visit(&Square {
+                entry: Storage::Lost(meridian, column, row),
+                columns: from(column, left),
+                rows: from(row, top),
+                parcel,
             });
-            let entry = Storage::Lost(meridian, square_column, square_row);
-            visit(&entry, &inside.collect::<alloc::vec::Vec<_>>());
         }
     }
 }

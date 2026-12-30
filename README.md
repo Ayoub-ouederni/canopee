@@ -170,6 +170,7 @@ npm test          # the tools and the server, offline
 - **Once less of the forest remains than the advance paid for, the village gains nothing by keeping the rest.** A small advance avoids this.
 - Not every image has a detailed receipt or a file format that the contract knows. In the places that we tried, no photo from January to November 2022 can be used. The format changed in September 2026: the contract reads both.
 - The two pinned authorities are GeoTrust (until November 2027) and the root that Let's Encrypt uses today. For any other one, the administrator of the reader can announce a key, with a public delay of 14 days, and an agreement only uses it if the fund and the village both sign.
+- **The contract trusts the certificate of a website.** Someone who steals the key of `trace.dataspace.copernicus.eu`, or gets a certificate in its name, could sign false images: see [the design](docs/design.md#whose-key).
 - It says nothing about who owns the land, or who should be paid.
 
 ## Neighbours

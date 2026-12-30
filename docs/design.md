@@ -45,6 +45,8 @@ Copernicus changes its key every year. There are two ways to add one:
 1. `add_certificate`, open to anyone. The certificate must name `trace.dataspace.copernicus.eu`, and one of the two pinned authorities must have issued it, directly or through one intermediate: GeoTrust, which certifies all the receipts so far, or the root that Let's Encrypt uses today (ISRG Root YR), which certifies the website of the same service. The key is *certified*.
 2. `propose_key`, for the administrator only, after a public delay of 14 days. The key is marked *not certified*. This exists because Copernicus could move to a third authority.
 
+**A certificate proves more than we need.** It belongs to a website, and the contract accepts it for receipts. For the years so far, both used the same kind of certificate. Since 27 November 2026 the website has one of Let's Encrypt, while the receipts still carry the one of GeoTrust. So whoever holds the private key of that website, or gets a certificate in its name from one of the two authorities, could sign false images, and no key can be withdrawn. We accept this because the next key of the receipts may well come from Let's Encrypt, and nobody should have to ask us to add it. Before real money, a fund should ask Copernicus which keys will sign.
+
 A key that is not certified never serves for reference photos. It only counts in an agreement if the payer **and** the community both sign `accept_key`, and it never writes in the memory of lost forests. So the administrator cannot change the result of an agreement alone.
 
 ## The rule for a pixel
@@ -89,7 +91,7 @@ The days are known from the start. The 35 days are the 30 days of photos that ca
 
 **Payments.** The payer locks the amount and the bounty. Up to half of the amount can be paid at once, and is never taken back. If a receiver cannot take a payment, for example without a trustline, the money waits for it in the contract (`credit`, `withdraw`), so nobody can block an agreement. The bounty must be smaller than what the community still expects: nobody should earn more by proving a loss than by keeping the forest.
 
-**Memory of the land.** Lost pixels are stored with the day of the loss, in squares of 64 × 64 pixels, for everyone. References older than the loss do not count for them any more. Three photos of different years that all come after it do: then the land passes the same test as any other land.
+**Memory of the land.** Lost pixels are stored with the day of the loss, in squares of 64 × 64 pixels, for everyone. The tiles of the satellite overlap by about 10 km, so the squares follow the ground and not the tile: a cut forest cannot be sold again under the name of the next tile. Between two zones of the globe (every 6 degrees of longitude) the pixels are not the same ones, and there the memory does not cross. References older than the loss do not count for them any more. Three photos of different years that all come after it do: then the land passes the same test as any other land.
 
 Someone could mark the forest of someone else on purpose, by locking their own money for a single day of haze. So a mark warns but never forbids. A certified photo taken 1 to 30 days after the loss erases it (`restore`, open to anyone, however long ago). And the payer of a new agreement can accept the marks with `despite_losses`: it is their money.
 
@@ -100,13 +102,14 @@ Someone could mark the forest of someone else on purpose, by locking their own m
 - **Why does the radar never take money away?** We measured it. When it could accuse, more standing parcels lost everything (1.7 % instead of 1.2 %), and cut ones were paid less than what really remained (6 % instead of 31 %).
 - **Why not close after two bad photos?** On real data, 16 of the 76 parcels that had two of them were in fact standing. So a second bad photo changes nothing, and the community always has its full time to answer.
 - **Why is the identifier a hash?** With a shared counter, two people who create an agreement in the same ledger make each other's transaction fail.
-- **Why ten reporters?** Someone could prove one more pixel every day under a new name, until the payments do not fit in a transaction any more. So the ten who proved the most in a parcel share its bounty. For the same reason, a square of the memory keeps the last twenty losses apart and puts older ones together. A test plays this attack: the money still moves, with a third of the instructions that the network allows.
+- **Why ten reporters?** Someone could prove one more pixel every day under a new name, until the payments do not fit in a transaction any more. So the ten who proved the most in a parcel share its bounty. For the same reason, a square of the memory keeps twenty losses apart, and beyond that puts together the two whose days are the closest. A test plays this attack, with one photo every day: the money still moves.
+- **Why are the photos of a parcel in several entries?** An entry holds 64 KB, about 200 photos of a large parcel. Whoever filled it could stop all the others from being shown. So each one holds 100 days of the period, and there is room for a photo every day.
 - **Why does the storage of the code need a separate command?** Extending it for months costs more than 100 XLM. No caller should pay that by surprise: `npm run extend` does it.
 
 ## What remains to trust
 
 - Copernicus, for the images and for its private key.
-- The two pinned certificate authorities, as every browser does.
+- The two pinned certificate authorities, as every browser does, and whoever holds the key of the Copernicus website: see [Whose key?](#whose-key)
 - The format of the files. It changed in September 2026, and the contract reads both versions. For a third one, the fund and the village have to agree on another reader.
 - The rule. It is simple on purpose, and it can be wrong: a plantation passes, an open woodland does not, a small cut hides in a parcel that only the radar sees.
 - Someone who watches. A loss that nobody shows is paid. The bounty is there for this, images are free, and `npm run watch` finds them.

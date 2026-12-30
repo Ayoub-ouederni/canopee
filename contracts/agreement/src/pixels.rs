@@ -6,36 +6,48 @@ use soroban_sdk::{Bytes, Env};
 /// Pixels of the largest parcel.
 pub const MOST: usize = 24 * 24;
 
+const WORDS: usize = MOST / 64;
+/// The bit of the first pixel of a word.
+pub const FIRST: u64 = 1 << 63;
+
 /// A set of pixels of a parcel: one bit each, row by row, highest bit first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pixels {
-    bits: [u8; MOST / 8],
+    words: [u64; WORDS],
 }
 
 impl Pixels {
-    pub const NONE: Self = Self { bits: [0; MOST / 8] };
+    pub const NONE: Self = Self { words: [0; WORDS] };
 
     pub fn read(bytes: &Bytes) -> Self {
-        let mut bits = [0; MOST / 8];
-        bytes.copy_into_slice(&mut bits[..bytes.len() as usize]);
-        Self { bits }
+        let mut bits = [[0; 8]; WORDS];
+        bytes.copy_into_slice(&mut bits.as_flattened_mut()[..bytes.len() as usize]);
+        Self { words: bits.map(u64::from_be_bytes) }
     }
 
     /// The set as bytes, for a parcel of `pixels` pixels.
     pub fn write(&self, env: &Env, pixels: u32) -> Bytes {
-        Bytes::from_slice(env, &self.bits[..pixels.div_ceil(8) as usize])
+        let bits = self.words.map(u64::to_be_bytes);
+        Bytes::from_slice(env, &bits.as_flattened()[..pixels.div_ceil(8) as usize])
     }
 
     pub fn insert(&mut self, pixel: u32) {
-        self.bits[(pixel / 8) as usize] |= 0x80 >> (pixel % 8);
+        self.words[(pixel / 64) as usize] |= FIRST >> (pixel % 64);
     }
 
-    pub fn contains(&self, pixel: u32) -> bool {
-        self.bits[(pixel / 8) as usize] & (0x80 >> (pixel % 8)) != 0
+    /// The numbers of the pixels of the set, in order.
+    pub fn iter(&self) -> impl Iterator<Item = u32> + '_ {
+        (0..).zip(self.words).flat_map(|(at, mut word)| {
+            core::iter::from_fn(move || {
+                let next = word.leading_zeros();
+                word &= !FIRST.checked_shr(next)?;
+                Some(64 * at + next)
+            })
+        })
     }
 
     pub fn count(&self) -> u32 {
-        self.bits.iter().map(|byte| byte.count_ones()).sum()
+        self.words.iter().map(|word| word.count_ones()).sum()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -43,15 +55,15 @@ impl Pixels {
     }
 
     pub fn and(&self, other: &Self) -> Self {
-        Self { bits: core::array::from_fn(|i| self.bits[i] & other.bits[i]) }
+        Self { words: core::array::from_fn(|i| self.words[i] & other.words[i]) }
     }
 
     pub fn or(&self, other: &Self) -> Self {
-        Self { bits: core::array::from_fn(|i| self.bits[i] | other.bits[i]) }
+        Self { words: core::array::from_fn(|i| self.words[i] | other.words[i]) }
     }
 
     pub fn without(&self, other: &Self) -> Self {
-        Self { bits: core::array::from_fn(|i| self.bits[i] & !other.bits[i]) }
+        Self { words: core::array::from_fn(|i| self.words[i] & !other.words[i]) }
     }
 }
 
@@ -131,7 +143,21 @@ mod tests {
     }
 
     fn list(pixels: Pixels) -> std::vec::Vec<u32> {
-        (0..MOST as u32).filter(|pixel| pixels.contains(*pixel)).collect()
+        pixels.iter().collect()
+    }
+
+    #[test]
+    fn a_set_keeps_its_pixels() {
+        let pixels = [0, 1, 62, 63, 64, 300, MOST as u32 - 1];
+        let mut set = Pixels::NONE;
+        assert!(set.is_empty() && list(set).is_empty());
+        pixels.iter().for_each(|pixel| set.insert(*pixel));
+        assert_eq!(list(set), pixels);
+        assert_eq!(set.count(), 7);
+        let env = Env::default();
+        let bytes = set.write(&env, MOST as u32);
+        assert_eq!((bytes.len(), bytes.get(0), bytes.get(8)), (72, Some(0xc0), Some(0x80)));
+        assert_eq!(Pixels::read(&bytes), set);
     }
 
     #[test]

@@ -246,7 +246,7 @@ fn nobody_can_flood_an_agreement() {
     let around =
         around.map(|(column, row)| Parcel { column, row, width: 16, height: 16, ..first.clone() });
     let land = Vec::from_iter(env, around);
-    let references = world.references(&land, &seasons);
+    let references = world.references(&land, &seasons[3..]);
     agreement.create(&Terms { land, references, amount: 90_000, bounty: 100, ..terms }, &1);
     step(env, "create next to it");
 }
