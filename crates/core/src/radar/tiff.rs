@@ -89,10 +89,10 @@ impl<'a> Image<'a> {
 
     /// The part of the image between a tie point, its right neighbour, and the two below.
     pub fn cell(&self, point: u32, grid: &Grid) -> Result<Cell> {
-        let corners = [point, point + 1, point + POINTS_ACROSS, point + POINTS_ACROSS + 1];
-        if corners[3] >= self.point_count {
+        if self.point_count.checked_sub(POINTS_ACROSS + 1).is_none_or(|end| point >= end) {
             return Err(Error::ParcelElsewhere);
         }
+        let corners = [point, point + 1, point + POINTS_ACROSS, point + POINTS_ACROSS + 1];
         let mut pixels = [(0, 0); 4];
         let mut positions = [Position::default(); 4];
         for ((corner, pixel), position) in corners.iter().zip(&mut pixels).zip(&mut positions) {

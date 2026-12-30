@@ -2,6 +2,7 @@
 //!
 //! The parcels are those of the demo of the web page. Only [`radar::Scene`] makes images of its own.
 
+pub mod dice;
 pub mod radar;
 
 use canopee_core::receipt::{find, product, File, PRODUCT_LENGTH};

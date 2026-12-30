@@ -11,7 +11,8 @@ use canopee_reader_interface::{Key, Parcel};
 use canopee_testkit as testkit;
 use soroban_sdk::testutils::Ledger as _;
 use soroban_sdk::{contract, contractimpl, BytesN, Env, Symbol};
-use testkit::radar::{key, Pass, Scene};
+use testkit::dice::ABSURD;
+use testkit::radar::{key, numbers, Pass, Scene};
 
 /// The network allows 400 million instructions and 132,096 bytes. A step must leave some room.
 const LIMIT: i64 = 200_000_000;
@@ -67,4 +68,41 @@ fn a_step_fits_in_one_transaction() {
     let scene = Scene::sign(product, [image, vec![0]], [calibration, vec![0]]);
     let place = (words[2].parse().unwrap(), words[3].parse().unwrap());
     measure(&scene, words[1], place, &[(9, 1), (16, 2), (24, 3)]);
+}
+
+/// Numbers so large that a sum with them does not fit in 32 bits, as in the compiled contract.
+#[test]
+fn absurd_numbers_get_a_named_refusal() {
+    let env = testkit::metered_env();
+    env.ledger().set_timestamp(1_798_502_400);
+    let keys = env.register(Keys, ());
+    let id = env.register(testkit::artifact("canopee_radar").as_slice(), (keys,));
+    let radar = RadarReaderClient::new(&env, &id);
+    let tile = Symbol::new(&env, "20LKP");
+    let (column, row) = testkit::STANDING;
+    let parcel = Parcel { tile, column, row, width: 9, height: 9 };
+    let scene = Scene::new(20_260_816, Pass::Down, |_, _, _| -10.0);
+    let good = scene.evidence(&env, &parcel, Band::Vh, 1).into_iter().next().unwrap();
+    let mut refused = 0;
+    for absurd in ABSURD {
+        for place in 0..10 {
+            let mut evidence = good.clone();
+            let changed = match place {
+                8 => &mut evidence.image.chunks,
+                9 => &mut evidence.calibration.chunks,
+                _ => numbers(&mut evidence).into_iter().nth(place).unwrap(),
+            };
+            *changed = absurd;
+            env.cost_estimate().budget().reset_unlimited();
+            match radar.try_read(&evidence, &parcel) {
+                Ok(_) => {}
+                Err(Ok(_)) => refused += 1,
+                Err(Err(error)) => panic!("number {place} is {absurd}: {error:?}"),
+            }
+        }
+    }
+    // Reading no line, or more lines than there are, is not a mistake.
+    assert!(refused >= 60, "{refused}");
+    env.cost_estimate().budget().reset_unlimited();
+    assert_eq!(radar.read(&good, &parcel), 0);
 }

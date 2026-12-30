@@ -6,41 +6,15 @@ mod world;
 
 use canopee_agreement::{Outcome, Terms};
 use canopee_reader_interface::Parcel;
+use canopee_testkit::dice::{stories, Dice};
 use soroban_sdk::token::StellarAssetClient;
 use soroban_sdk::{vec, BytesN, Vec};
-use std::ops::Range;
 use world::World;
 
-/// The same numbers at each run (xorshift).
-struct Dice(u64);
-
-impl Dice {
-    fn roll(&mut self, faces: u32) -> u32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 33) as u32 % faces
-    }
-
-    fn pick<T: Copy>(&mut self, choices: &[T]) -> T {
-        choices[self.roll(choices.len() as u32) as usize]
-    }
-
-    fn range(&mut self, end: u32) -> Range<u32> {
-        let (a, b) = (self.roll(end + 1), self.roll(end + 1));
-        a.min(b)..a.max(b)
-    }
-
-    /// A day of 2027 or of the next two months, more often near the end.
-    fn day(&mut self) -> u32 {
-        let month = self.pick(&[1, 3, 6, 9, 10, 11, 12, 12, 101, 102]);
-        20270001 + 100 * month + self.roll(28)
-    }
-}
-
-fn stories(usual: u64) -> impl Iterator<Item = (u64, Dice)> {
-    let count = std::env::var("CANOPEE_STORIES").ok().and_then(|count| count.parse().ok());
-    (0..count.unwrap_or(usual)).map(|story| (story, Dice(0x9e37_79b9_7f4a_7c15 ^ (story << 20))))
+/// A day of 2027 or of the next two months, more often near the end.
+fn day(dice: &mut Dice) -> u32 {
+    let month = dice.pick(&[1, 3, 6, 9, 10, 11, 12, 12, 101, 102]);
+    20270001 + 100 * month + dice.roll(28)
 }
 
 fn all(outcome: Outcome) -> u32 {
@@ -56,12 +30,12 @@ fn the_order_of_the_pictures_changes_nothing() {
         world.at(365);
         let pictures: std::vec::Vec<_> = (0..1 + dice.roll(12))
             .map(|_| {
-                let (day, still, gone) = (dice.day(), dice.range(100), dice.range(100));
+                let (day, still, gone) = (day(&mut dice), dice.range(100), dice.range(100));
                 world.signed_by(1, true, &world.land(), day, still, gone)
             })
             .collect();
         let looks: std::vec::Vec<_> =
-            (0..dice.roll(4)).map(|_| (dice.day(), dice.pick(&[20, 80, 90]))).collect();
+            (0..dice.roll(4)).map(|_| (day(&mut dice), dice.pick(&[20, 80, 90]))).collect();
         for look in &looks {
             let _ = world.stand(&ids[0], 0, *look);
         }
@@ -97,7 +71,7 @@ fn a_picture_only_acts_in_its_own_direction() {
         world.at(365);
         let mut before = Outcome { kept: 0, lost: 0, unseen: 100 };
         for _ in 0..15 {
-            let (day, pixels) = (dice.day(), dice.range(100));
+            let (day, pixels) = (day(&mut dice), dice.range(100));
             let is_loss = dice.roll(2) == 0;
             let shown = if is_loss {
                 world.show(&id, day, 0..0, pixels)
@@ -151,13 +125,13 @@ fn money_is_neither_created_nor_lost() {
                     }
                 }
                 5 if known.iter().any(|(other, _)| *other == id) => {
-                    let _ = world.stand(&id, plot, (dice.day(), dice.pick(&[50, 100])));
+                    let _ = world.stand(&id, plot, (day(&mut dice), dice.pick(&[50, 100])));
                 }
                 0..=4 if known.iter().any(|(other, _)| *other == id) => {
                     let still =
                         dice.pick(&[0..100, 0..60, 20..100].each_ref().map(|r| (r.start, r.end)));
                     let gone = dice.range(100);
-                    let _ = world.show_plot(&id, plot, dice.day(), still.0..still.1, gone);
+                    let _ = world.show_plot(&id, plot, day(&mut dice), still.0..still.1, gone);
                 }
                 6..=8 => {
                     let plots = vec![&world.env, plot];

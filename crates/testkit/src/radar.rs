@@ -51,6 +51,13 @@ pub fn echo(env: &Env, day: u32, parcel: (u32, u32), band: Band) -> RadarEvidenc
     }
 }
 
+/// All the numbers that say where to look, except the sizes of the files.
+pub fn numbers(evidence: &mut RadarEvidence) -> [&mut u32; 8] {
+    let Window { row, column, height, width, point } = &mut evidence.window;
+    let RadarEvidence { first_line, lines, gains, .. } = evidence;
+    [row, column, height, width, point, first_line, lines, gains]
+}
+
 /// A list of buffers, each of them after its length: see `packBand` in `sdk/radar.js`.
 struct Buffers(std::vec::Vec<u8>, usize);
 

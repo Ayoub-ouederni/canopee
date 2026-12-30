@@ -6,6 +6,7 @@ use canopee_reader::ReaderContract;
 use canopee_reader_interface::{
     Evidence, Origin, Parcel, PhotosClient, Picture, ReaderClient, ReaderError, Receipt,
 };
+use canopee_testkit::dice::{stories, Dice};
 use canopee_testkit::{self as testkit, CUT, DAYS, FIELD, HAZE, LOST, STANDING};
 use soroban_sdk::testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{vec, Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Vec};
@@ -247,6 +248,59 @@ fn refuses_modified_evidence() {
 
     // The untouched evidence still works, so each refusal was caused by its own change.
     assert!(world.reader.try_read(&good, &parcel).is_ok());
+}
+
+fn damage(dice: &mut Dice, evidence: &mut Evidence) {
+    if dice.roll(4) == 0 {
+        let Origin::Signed(receipt) = &mut evidence.origin else { unreachable!() };
+        return match dice.roll(3) {
+            0 => dice.damage(&mut receipt.message),
+            1 => dice.damage(&mut receipt.signature),
+            _ => dice.shift_one(&mut receipt.entries),
+        };
+    }
+    let part = match dice.roll(3) {
+        0 => &mut evidence.classes,
+        1 => &mut evidence.near,
+        _ => &mut evidence.short,
+    };
+    match dice.roll(6) {
+        0 => dice.shift(&mut part.chunks),
+        1 => dice.damage(&mut part.spans),
+        2 => dice.damage(&mut part.data),
+        3 => dice.damage(&mut part.siblings),
+        4 => dice.shift(&mut part.header),
+        _ => dice.shift_one(&mut part.tiles),
+    }
+}
+
+/// Whatever the damage, the reader says why it refuses, or sees exactly the same forest.
+#[test]
+fn damaged_evidence_never_changes_what_is_seen() {
+    let (mut refused, mut harmless) = (0, 0);
+    let world = World::with_keys();
+    let parcel = world.parcel(LOST);
+    // The two formats of files.
+    let days = [20260822, 20261004];
+    let good = days.map(|day| world.evidence(day, LOST));
+    let expected = good.each_ref().map(|evidence| world.reader.read(evidence, &parcel));
+    for (story, mut dice) in stories(300) {
+        let chosen = dice.roll(2) as usize;
+        let mut evidence = good[chosen].clone();
+        for _ in 0..1 + dice.roll(2) {
+            damage(&mut dice, &mut evidence);
+        }
+        match world.reader.try_read(&evidence, &parcel) {
+            Ok(seen) => {
+                harmless += 1;
+                assert_eq!(seen.as_ref(), Ok(&expected[chosen]), "story {story}");
+            }
+            Err(Ok(_)) => refused += 1,
+            Err(Err(error)) => panic!("story {story}: {error:?}"),
+        }
+        world.env.cost_estimate().budget().reset_unlimited();
+    }
+    assert!(refused > 10 * harmless, "{refused} refused, {harmless} harmless");
 }
 
 #[test]

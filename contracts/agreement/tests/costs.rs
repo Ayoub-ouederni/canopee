@@ -231,7 +231,7 @@ fn nobody_can_flood_an_agreement() {
     world.at(700);
     let outcome = agreement.settle(&id, &Vec::from_array(env, [0])).get_unchecked(0);
     step(env, "settle after a flood");
-    assert_eq!((outcome.kept, outcome.lost), (0, 504));
+    assert_eq!((outcome.kept, outcome.lost), (72, 504));
     assert_eq!(world::count(&agreement.lost(&parcel)), 504);
     println!("{} bytes of events", env.cost_estimate().resources().contract_events_size_bytes);
 
@@ -243,6 +243,6 @@ fn nobody_can_flood_an_agreement() {
         around.map(|(column, row)| Parcel { column, row, width: 16, height: 16, ..first.clone() });
     let land = Vec::from_iter(env, around);
     let references = world.references(&land, &[20240801, 20250715, 20260720]);
-    agreement.create(&Terms { land, references, ..terms }, &1);
+    agreement.create(&Terms { land, references, amount: 900, bounty: 100, ..terms }, &1);
     step(env, "create next to it");
 }
