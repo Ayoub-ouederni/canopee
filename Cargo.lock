@@ -297,6 +297,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "canopee-example"
+version = "0.1.0"
+dependencies = [
+ "canopee-core",
+ "canopee-reader",
+ "canopee-reader-interface",
+ "canopee-testkit",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "canopee-prover"
 version = "0.1.0"
 dependencies = [
