@@ -383,12 +383,14 @@ impl AgreementContract {
             let proofs: alloc::vec::Vec<(Sight, Pixels)> =
                 proofs.filter(|(_, lost)| !lost.is_empty()).collect();
             let (to_community, to_payer, to_reporters) = bill.add(index, outcome, &proofs);
-            for (sight, lost) in &proofs {
-                // The memory of the land is for everyone, so it asks for more than the money does.
-                if sight.certified && in_season(sight.day, &agreement.seen_on) {
-                    land::record_lost(&env, &parcel, sight.day, lost);
-                }
-            }
+            // The memory of the land is for everyone, so it asks for more than the money does.
+            let sure = |sight: &Sight| sight.certified && in_season(sight.day, &agreement.seen_on);
+            let proofs: alloc::vec::Vec<(u32, Pixels)> = proofs
+                .iter()
+                .filter(|(by, _)| sure(by))
+                .map(|(by, lost)| (by.day, *lost))
+                .collect();
+            land::record_lost(&env, &parcel, &proofs);
             Settled { id: id.clone(), plot: index, outcome, to_community, to_payer, to_reporters }
                 .publish(&env);
             outcomes.push_back(outcome);

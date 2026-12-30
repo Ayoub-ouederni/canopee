@@ -29,7 +29,8 @@ pub struct Terms {
     pub advance_bps: u32,
     /// Extra money for whoever proves the loss of the whole forest. For a part of the forest, the
     /// same part of this money, and the rest goes back to the payer. It is smaller than what the
-    /// community still expects: reporting its own loss never pays more than keeping the forest.
+    /// community still expects: reporting its own loss never pays more than keeping the forest. If
+    /// many people prove the losses of a parcel, the ten who prove the most share it.
     pub bounty: i128,
     /// Seconds to bring the last pictures of the period, then to answer those that show a loss.
     pub answer_time: u64,
@@ -133,6 +134,8 @@ pub struct Report {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loss {
+    /// The same as `day`, unless the square had too many losses and the oldest ones were put together.
+    pub first_day: u32,
     pub day: u32,
     pub pixels: BytesN<512>,
 }

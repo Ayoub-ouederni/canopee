@@ -10,7 +10,7 @@ use soroban_sdk::token::StellarAssetClient;
 use soroban_sdk::{vec, Address, BytesN, IntoVal, Vec};
 use world::{outcome, readers, refusal, World, DAY};
 
-/// Day 243 after New Year, and so on: the days when money can move in the agreement of `terms`.
+/// Days after New Year's Day 2027 when money can move in the agreement of `terms`.
 const LOSSES_UNTIL: u64 = 365 + 35;
 const ANSWERS_UNTIL: u64 = LOSSES_UNTIL + 20;
 
@@ -348,6 +348,39 @@ fn a_false_loss_does_not_stop_anyone() {
     assert_eq!(restore(picture(20261216, 0..100, 0..0)), late());
 }
 
+/// Someone proves losses on many days, to fill the memory of the land.
+#[test]
+fn the_oldest_losses_are_put_together() {
+    let world = World::new();
+    let id = world.create();
+    world.at(LOSSES_UNTIL - 1);
+    // One pixel a day in May and in June: 40 days, twice what the memory keeps apart.
+    let days = (0..40).map(|at| if at < 20 { 20270501 + at } else { 20270601 + at - 20 });
+    for (pixel, day) in (0..).zip(days) {
+        world.show(&id, day, 0..0, pixel..pixel + 1).unwrap();
+    }
+    world.at(ANSWERS_UNTIL);
+    assert_eq!(world.settle(&id), Ok(outcome(0, 40, 60)));
+    assert_eq!(world.lost(), 40);
+
+    // References of the first year do not count any more, even for the oldest losses.
+    let mut terms = world.terms();
+    (terms.first_day, terms.last_day) = (20280101, 20280731);
+    terms.references = world.references(&terms.land, &[20250710, 20260710, 20270531]);
+    let refused = world.agreement.try_create(&terms, &0);
+    assert_eq!(refused, Err(Ok(AgreementError::NotAForest)));
+    // The recent ones can still be corrected one by one. Not those that were put together: some of
+    // them are more than 30 days older than the picture.
+    let restore = |day| {
+        let picture = world.signed_by(1, true, &terms.land, day, 0..100, 0..0);
+        let parcel = terms.land.get_unchecked(0);
+        world.agreement.try_restore(&parcel, &world.terms().references, &picture)
+    };
+    assert_eq!(restore(20270601).map(|_| ()), refusal(AgreementError::NotAnAnswer));
+    assert_eq!(world::count(&restore(20270621).unwrap().unwrap()), 21);
+    assert_eq!(world.lost(), 21);
+}
+
 /// Lost land can become a forest again: three later pictures prove it, as for any other land.
 #[test]
 fn only_later_pictures_prove_that_lost_land_is_a_forest_again() {
@@ -465,6 +498,31 @@ fn reporters_share_the_bounty() {
     world.at(ANSWERS_UNTIL);
     assert_eq!(world.settle(&id), Ok(outcome(0, 50, 50)));
     assert_eq!((world.money.balance(&early), world.money.balance(&world.reporter)), (20, 30));
+}
+
+/// Twelve people prove a loss: the ten who prove the most are paid, and the payer keeps the rest.
+#[test]
+fn ten_reporters_at_most_share_the_bounty() {
+    let world = World::new();
+    let id = world.create();
+    world.at(300);
+    let land = world.terms().land;
+    let reporters: std::vec::Vec<Address> =
+        (0..12).map(|_| Address::generate(&world.env)).collect();
+    // The first two prove a single pixel, the others nine.
+    let mut end = 0;
+    for (at, reporter) in (0..).zip(&reporters) {
+        let start = end;
+        end += if at < 2 { 1 } else { 9 };
+        let picture = world.signed_by(1, true, &land, 20270601 + at, 0..0, start..end);
+        world.agreement.submit(&id, &0, &picture, reporter);
+    }
+    world.at(ANSWERS_UNTIL);
+    assert_eq!(world.settle(&id), Ok(outcome(0, 92, 8)));
+    let paid = |at: usize| world.money.balance(&reporters[at]);
+    assert_eq!((paid(0), paid(1), paid(2), paid(11)), (0, 0, 9, 9));
+    assert_eq!(world.balances(), [998_900 + 710, 300, 0, 0]);
+    assert_eq!(world.lost(), 92, "the land remembers them all");
 }
 
 #[test]

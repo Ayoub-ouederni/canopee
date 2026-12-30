@@ -16,7 +16,10 @@ test("the stories were paid on the network as the page computes it", () => {
   for (const { parcels, outcomes, balances } of deployment.stories) {
     const forest = outcomes.map(({ kept, lost, unseen }) => kept + lost + unseen);
     // In each story, one photo proves all the losses.
-    const results = outcomes.map(({ kept, lost }) => ({ kept, proofs: [lost] }));
+    const results = outcomes.map(({ kept, lost }) => ({
+      kept,
+      proofs: [{ by: "neighbour", lost }],
+    }));
     const bill = billOf(terms, forest, results);
     const what = parcels.join(" and ");
     assert.equal(bill.village, units(balances.village), what);
@@ -40,8 +43,13 @@ test("no unit is created or lost, whatever the land and the results", () => {
     const outcomes = forest.map((count) => {
       if (upTo(3) === 0) return undefined;
       const kept = upTo(count);
-      const first = upTo(count - kept);
-      return { kept, proofs: [first, upTo(count - kept - first)] };
+      let left = count - kept;
+      const proofs = Array.from({ length: upTo(20) }, () => {
+        const lost = upTo(left);
+        left -= lost;
+        return { by: upTo(15), lost };
+      });
+      return { kept, proofs };
     });
     const { village, fund, reporters, locked } = billOf(random, forest, outcomes);
     const context = JSON.stringify({ ...random, forest, outcomes }, (_, value) =>
@@ -50,6 +58,15 @@ test("no unit is created or lost, whatever the land and the results", () => {
     assert.equal(village + fund + reporters + locked, random.amount + random.bounty, context);
     for (const part of [village, fund, reporters, locked]) assert.ok(part >= 0n, context);
   }
+});
+
+test("the ten who prove the most share the bounty of a parcel", () => {
+  const only = { amount: 1_000n, advance_bps: 0, bounty: 100n };
+  const paid = (proofs) => billOf(only, [100], [{ kept: 0, proofs }]).reporters;
+  const names = Array.from({ length: 12 }, (_, by) => ({ by, lost: by < 2 ? 1 : 9 }));
+  assert.equal(paid(names), 90n);
+  assert.equal(paid([...names, { by: 0, lost: 8 }]), 90n);
+  assert.equal(paid(names.map(({ lost }) => ({ by: "the same", lost }))), 92n);
 });
 
 test("a loss is credited to the first photo that proves it, unless it was answered", () => {

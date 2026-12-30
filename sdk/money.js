@@ -6,8 +6,9 @@
 /**
  * @param terms `{ amount, advance_bps, bounty }`
  * @param forest pixels that count in each parcel
- * @param outcomes for each parcel, `{ kept, proofs }`: the pixels that were kept, and how many lost
- *   ones each photo proved. Nothing for a parcel whose money is still locked
+ * @param outcomes for each parcel, `{ kept, proofs }`: the pixels that were kept, and `{ by, lost }`
+ *   for each photo: who brought it, and how many lost pixels it proved. Nothing for a parcel whose
+ *   money is still locked
  * @returns {{ village: bigint, fund: bigint, reporters: bigint, locked: bigint }} the advance is in
  *   the part of the village
  */
@@ -27,12 +28,22 @@ export function billOf({ amount, advance_bps, bounty }, forest, outcomes) {
     if (!outcome) return void (bill.locked += due - advance + reward);
     const earned = share(due, outcome.kept) - advance;
     const more = earned > 0n ? earned : 0n;
-    const reporters = outcome.proofs.reduce((sum, lost) => sum + share(reward, lost), 0n);
+    const reporters = best(outcome.proofs).reduce((sum, lost) => sum + share(reward, lost), 0n);
     bill.village += more;
     bill.reporters += reporters;
     bill.fund += due - advance + reward - more - reporters;
   });
   return bill;
+}
+
+/** People who can share the bounty of one parcel. */
+const MOST_REPORTERS = 10;
+
+/** How many lost pixels each reporter proved, for those who proved the most. */
+function best(proofs) {
+  const totals = new Map();
+  for (const { by, lost } of proofs) totals.set(by, (totals.get(by) ?? 0) + lost);
+  return [...totals.values()].sort((a, b) => b - a).slice(0, MOST_REPORTERS);
 }
 
 /**

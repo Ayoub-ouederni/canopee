@@ -49,8 +49,9 @@ export interface Sight {
   day: string;
   still: boolean[];
   gone: boolean[];
-  /** Who brought the first of them. */
+  /** Who brought the first of them, and its address. */
   by: Person;
+  reporter: string;
 }
 
 export interface Plot {
@@ -145,6 +146,7 @@ export async function follow(world: World, id: string, copy?: string): Promise<A
         still: bits(sight.still),
         gone: bits(sight.gone),
         by: role(sight.by),
+        reporter: sight.by,
       })),
       stood: [...plot.stood].map(String),
       settled: plot.settled,
@@ -157,7 +159,10 @@ export async function follow(world: World, id: string, copy?: string): Promise<A
 
   const follows = (day: string, loss: string) => day > loss && day <= daysAfter(loss, ANSWER_DAYS);
   const proofs = plots.map(({ lost, sights }) => proofsOf(lost, sights, follows));
-  const outcomes = plots.map(({ outcome }, i) => ({ ...outcome, proofs: proofs[i]! }));
+  const outcomes = plots.map(({ outcome, sights }, i) => ({
+    ...outcome,
+    proofs: sights.map(({ reporter }, at) => ({ by: reporter, lost: proofs[i]![at]! })),
+  }));
   const bill = (isPaid: (plot: Plot) => boolean): Shares => {
     const settled = outcomes.map((outcome, i) => (isPaid(plots[i]!) ? outcome : undefined));
     const { fund, locked, village, reporters } = billOf(terms, [...forest], settled);

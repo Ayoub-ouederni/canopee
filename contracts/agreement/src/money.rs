@@ -4,8 +4,13 @@ use crate::pixels::Pixels;
 use crate::types::{Agreement, Outcome, Sight, Terms};
 use crate::{save, Storage};
 use alloc::vec::Vec;
+use core::cmp::Reverse;
+use core::ops::AddAssign;
 use soroban_sdk::{contractevent, token::TokenClient, Address, Env};
 
+/// People who can share the bounty of one parcel. Without a limit, someone could prove a few pixels
+/// each day under a hundred names, and the payments would not fit in a transaction any more.
+const MOST_REPORTERS: usize = 10;
 /// Largest amount of an agreement. Multiplied by a number of pixels, it still fits in 128 bits.
 pub const MOST: i128 = i128::MAX >> 16;
 
@@ -62,13 +67,10 @@ impl<'a> Bill<'a> {
         // The advance is never taken back, even if less of the forest remains.
         let to_community = (share(amount, outcome.kept) - advance).max(0);
         let mut to_reporters = 0;
-        for (sight, lost) in proofs {
-            let reward = share(bounty, lost.count());
+        for (reporter, lost) in best(proofs) {
+            let reward = share(bounty, lost);
             to_reporters += reward;
-            match self.to_reporters.iter_mut().find(|(owner, _)| *owner == sight.by) {
-                Some((_, total)) => *total += reward,
-                None => self.to_reporters.push((sight.by.clone(), reward)),
-            }
+            add(&mut self.to_reporters, &reporter, reward);
         }
         let to_payer = amount - advance + bounty - to_community - to_reporters;
         self.to_community += to_community;
@@ -82,6 +84,25 @@ impl<'a> Bill<'a> {
         for (reporter, reward) in self.to_reporters {
             pay(env, &terms.token, &reporter, reward);
         }
+    }
+}
+
+/// How many lost pixels each reporter proved, for those who proved the most.
+fn best(proofs: &[(Sight, Pixels)]) -> Vec<(Address, u32)> {
+    let mut reporters = Vec::new();
+    for (sight, lost) in proofs {
+        add(&mut reporters, &sight.by, lost.count());
+    }
+    // With as many pixels, whoever has the oldest picture comes first.
+    reporters.sort_by_key(|(_, lost)| Reverse(*lost));
+    reporters.truncate(MOST_REPORTERS);
+    reporters
+}
+
+fn add<T: AddAssign>(totals: &mut Vec<(Address, T)>, owner: &Address, more: T) {
+    match totals.iter_mut().find(|(known, _)| known == owner) {
+        Some((_, total)) => *total += more,
+        None => totals.push((owner.clone(), more)),
     }
 }
 
