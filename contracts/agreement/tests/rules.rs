@@ -208,7 +208,7 @@ fn land() {
     let try_land = |land: std::vec::Vec<Parcel>| {
         let land = Vec::from_iter(&world.env, land);
         let references = world.references(&land, &[20240801, 20250715, 20260720]);
-        let terms = Terms { land, references, ..good.clone() };
+        let terms = Terms { land, references, amount: 10_000, ..good.clone() };
         world.agreement.try_create(&terms, &0).map(|_| ())
     };
     let row = |count: u32| {
