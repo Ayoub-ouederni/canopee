@@ -117,6 +117,8 @@ export interface Played {
 
 /** Reads an agreement from the network. */
 export async function follow(world: World, id: string, copy?: string): Promise<Agreement> {
+  if (!/^[0-9a-f]{64}$/.test(id) || (copy && !/^C[A-Z2-7]{55}$/.test(copy)))
+    throw new Error("The address of this page does not name an agreement");
   const { agreement } = await world.contracts(undefined, copy);
   const key = fromHex(id);
   const { result } = await agreement.simulate("agreement", { id: key });

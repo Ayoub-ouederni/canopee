@@ -55,7 +55,7 @@ export function App() {
   // The page was hidden when the browser looked for the section of the address.
   useLayoutEffect(() => {
     if (screen) window.scrollTo(0, 0);
-    else if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+    else if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
   }, [screen, !world]);
 
   const subjects = useMemo(() => (world ? subjectsOf(world, played) : []), [world, played]);

@@ -164,7 +164,7 @@ function Scout({ world, agreement, texts, write, onSent }: ScoutProps) {
       ))}
       {shot && !shot.isUseful && (
         <p>
-          {shot.gone > shot.still ? texts.loss : texts.tooEarly(write.day(proofDays(agreement)[0]))}
+          {shot.gone > 0 ? texts.loss : texts.tooEarly(write.day(proofDays(agreement)[0]))}
         </p>
       )}
       {shot?.isUseful && !transaction && (

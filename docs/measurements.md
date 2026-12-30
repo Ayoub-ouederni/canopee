@@ -143,7 +143,7 @@ Measured on the compiled contracts, with the limits of the network: 400 million 
 
 **Nobody can block an agreement by filling it.** The worst that we found: a stranger brings a photo every day for 14 months, each with another account and another loss. Bringing one never costs more than 37 million instructions, and settling the parcel afterwards takes 104 million and 17 entries written. Opening an agreement on 45 parcels around this land then takes 233 million. Our first versions failed this test: one was full after 200 photos, and the next one needed 683 million to settle, more than the network allows.
 
-On the test network, reading a radar image costs about 0.09 XLM (0.32 the first time), a photo 0.02 to 0.22, opening an agreement 0.9 to 1.2, and settling almost nothing, or 0.36 when a loss is written in the memory of the land.
+On the test network, reading a radar image costs about 0.09 XLM (0.32 the first time), a photo 0.02 to 0.22, opening an agreement 0.9 to 1.2, and settling almost nothing, or 0.4 to 0.7 when a loss is written in the memory of the land.
 
 ## The storage
 
