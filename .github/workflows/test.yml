@@ -16,11 +16,48 @@ jobs:
       - run: npm run verify
       - run: npm test
       - run: npm run build
-  contracts:
+  # The compiled contracts of the repository are what this source gives.
+  build:
+    runs-on: ubuntu-latest
+    env:
+      CLI: https://github.com/stellar/stellar-cli/releases/download/v30.1.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          curl -sSfL "$CLI/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: npm run build:contracts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contracts
+          path: |
+            artifacts
+            sdk/prover.wasm
+      - run: git diff --exit-code --stat artifacts sdk/prover.wasm
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       # rustup reads the version from rust-toolchain.toml.
+      - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --release --workspace --all-targets -- --deny warnings
-      - run: npm run test:contracts
+  contracts:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - --package canopee-agreement
+          - --package canopee-reader --package canopee-radar
+          - --workspace --exclude canopee-agreement --exclude canopee-reader --exclude canopee-radar
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --no-fail-fast ${{ matrix.part }}
+        env:
+          CANOPEE_STORIES: 2000
