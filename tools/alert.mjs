@@ -21,6 +21,8 @@ if (send && !(GITHUB_TOKEN && GITHUB_REPOSITORY)) fail("--send needs GITHUB_TOKE
 const LABEL = "forest alert";
 const MARK = /<!-- canopee ([0-9a-f]{64}) (\w+) (.+) -->/;
 const OVER = "over and closed";
+/** Who can write an issue that this command trusts, besides the tasks of GitHub. */
+const TEAM = ["OWNER", "MEMBER", "COLLABORATOR"];
 const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
 
 const known = send ? await knownIssues() : [];
@@ -31,8 +33,13 @@ const results = watched.filter(({ error }) => !error);
 for (const result of results) {
   const alerts = alertsOf(result, today);
   for (const alert of alerts) await tell(result, alert);
+  // A suspect photo that did not open today says nothing: neither good news nor bad news.
+  const isUnsure = result.unread?.length > 0 && result.parcels.some(({ settled }) => !settled);
   const isOver = ({ id, kind }) =>
-    id === result.agreement && kind !== "trial" && !alerts.some((alert) => alert.kind === kind);
+    id === result.agreement &&
+    kind !== "trial" &&
+    !(kind === "loss" && isUnsure) &&
+    !alerts.some((alert) => alert.kind === kind);
   for (const issue of known.filter(isOver)) await close(result, issue);
 }
 if (process.argv.includes("--trial")) {
@@ -90,9 +97,10 @@ function markOf(id, kind, stage) {
 async function knownIssues() {
   const query = new URLSearchParams({ state: "all", labels: LABEL, per_page: "100" });
   const issues = await github(`issues?${query}`);
-  return issues.flatMap(({ number, state, body: text, user }) => {
-    // Only what this task wrote itself: anyone can open an issue in a public repository.
-    const [, id, kind, stage] = (user?.type === "Bot" && MARK.exec(text)) || [];
+  return issues.flatMap(({ number, state, body: text, ...issue }) => {
+    // Anyone can open an issue in a public repository, and copy the mark.
+    const isOurs = issue.user?.type === "Bot" || TEAM.includes(issue.author_association);
+    const [, id, kind, stage] = (isOurs && MARK.exec(text)) || [];
     return id && stage !== OVER ? [{ number, state, text, id, kind, stage }] : [];
   });
 }

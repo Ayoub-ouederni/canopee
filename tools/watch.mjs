@@ -81,7 +81,7 @@ async function watch(id) {
   const agreement = { id, terms, seasons: seen_on.map(String), first, last, until, suspects };
   if (today < first) {
     console.log(`\nThe period starts on ${first}.`);
-    return { ...before, looked: [], suspected: 0, suspects: [], found: [], sent: [] };
+    return { ...before, looked: [], suspected: 0, suspects: [], unread: [], found: [], sent: [] };
   }
 
   const { plans, looked, unread } = await watchPhotos(agreement);
@@ -103,6 +103,7 @@ async function watch(id) {
     looked,
     suspected: suspected.reduce((sum, { pixels }) => sum + pixels, 0),
     suspects: days,
+    unread,
     found: pictures.map(({ index, day, what }) => ({ parcel: index, day, what })),
     sent,
   };

@@ -179,7 +179,7 @@ export const TEXTS: Record<Language, Texts> = {
     useful: "Esta foto mostra uma parte da sua floresta que ainda faltava ver. Envie-a.",
     rest: "Para o resto da sua floresta",
     reading: "Lendo o acordo na rede…",
-    problem: "Isso não funcionou. Verifique a conexão e tente de novo em um minuto.",
+    problem: "Isso não funcionou. Tente de novo em um minuto. Se continuar, fale com o fundo.",
     left: (day, left) => `${day}. Você ainda tem ${left}.`,
     running: (first, last) => `As fotos tiradas entre ${first} e ${last} decidem o dinheiro.`,
     soon: (start, first, last) =>
@@ -245,7 +245,8 @@ export const TEXTS: Record<Language, Texts> = {
     useful: "Cette photo montre une partie de votre forêt qu’il restait à voir. Envoyez-la.",
     rest: "Pour le reste de votre forêt",
     reading: "Lecture de l’accord sur le réseau…",
-    problem: "Cela n’a pas marché. Vérifiez la connexion et réessayez dans une minute.",
+    problem:
+      "Cela n’a pas marché. Réessayez dans une minute. Si cela continue, parlez-en au fonds.",
     left: (day, left) => `${day}. Il vous reste ${left}.`,
     running: (first, last) =>
       `Ce sont les photos prises entre le ${first} et le ${last} qui décident de l’argent.`,

@@ -151,6 +151,9 @@ test("an alert closes once, when the trouble is over", async () => {
   ]);
   assert.deepEqual(await alert([issue("closed", "loss suspected 1")], quiet), [end]);
   assert.deepEqual(await alert([issue("closed", "loss over and closed")], quiet), []);
+  // A suspect photo that did not open today is no good news.
+  const unread = { ...quiet, unread: ["20270101"] };
+  assert.deepEqual(await alert([issue("open", "loss suspected 1")], unread), []);
   // Nothing is known of an agreement that could not be read.
   const failed = { agreement: "a".repeat(64), error: "The network does not answer" };
   assert.deepEqual(await alert([issue("open", "loss suspected 1")], failed), []);

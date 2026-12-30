@@ -54,10 +54,10 @@ npm run --silent watch -- --json
 # [{ "place": "Pará", "agreement": "c6d1…", "last_day": "20270831", "proof_days": [first, last],
 #    "money": {…}, "hectares": 449, "standing": 0, "gone": 0, "unseen": 1247,
 #    "parcels": [{ …, "settled": false, "settles_at": "2027-12-05T00:00:00.000Z" }],
-#    "looked": […], "suspected": 0, "suspects": [], "found": […], "sent": […] }]
+#    "looked": […], "suspected": 0, "suspects": [], "unread": [], "found": […], "sent": […] }]
 ```
 
-- `standing`, `gone` and `unseen` count pixels of 60 m, as the contract sees them now. `suspected` counts those that the latest photos call gone and that the contract does not know yet, and `suspects` gives the days of these photos.
+- `standing`, `gone` and `unseen` count pixels of 60 m, as the contract sees them now. `suspected` counts those that the latest photos call gone and that the contract does not know yet, and `suspects` gives the days of these photos. `unread` gives those that did not open today: they say nothing, neither good nor bad.
 - `alarm` is only there when the contract knows of a loss that no photo has answered: `day` is the first photo that accuses, `days` all of them, and `answer` the first and last day of a photo that could cancel them all. Without `answer`, one photo is not enough.
 - `found` is what would change something. Nothing is sent without `--send`; `sent` then gives the transactions.
 - If a command fails, the document is `{ "error": "…" }` and the exit code is not 0. When the contract refuses, `refusal` gives the name of the refusal. In the list of `watch`, an agreement that could not be read has its own `error`, and the others are still there.
