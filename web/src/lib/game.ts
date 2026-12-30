@@ -103,6 +103,8 @@ export interface Agreement {
   /** Where the money is now, and where it would go if nobody showed anything more. */
   now: Shares;
   then: Shares;
+  /** Where it would go if every parcel that is still open is seen standing at the end. */
+  best: Shares;
   /** Who proved a loss: the bounty is for them. */
   informer?: Person;
 }
@@ -165,8 +167,9 @@ export async function follow(world: World, id: string, copy?: string): Promise<A
     ...outcome,
     proofs: sights.map(({ reporter }, at) => ({ by: reporter, lost: proofs[i]![at]! })),
   }));
-  const bill = (isPaid: (plot: Plot) => boolean): Shares => {
-    const settled = outcomes.map((outcome, i) => (isPaid(plots[i]!) ? outcome : undefined));
+  type Bill = (typeof outcomes)[number] | undefined;
+  const bill = (outcomeOf: (plot: Plot, outcome: Bill, i: number) => Bill): Shares => {
+    const settled = plots.map((plot, i) => outcomeOf(plot, outcomes[i], i));
     const { fund, locked, village, reporters } = billOf(terms, [...forest], settled);
     return {
       fund: toDollars(fund),
@@ -192,8 +195,11 @@ export async function follow(world: World, id: string, copy?: string): Promise<A
     amount,
     advance: (amount * terms.advance_bps) / 10_000,
     bounty: toDollars(terms.bounty),
-    now: bill(({ settled }) => settled),
-    then: bill(() => true),
+    now: bill(({ settled }, outcome) => (settled ? outcome : undefined)),
+    then: bill((_, outcome) => outcome),
+    best: bill(({ settled }, outcome, i) =>
+      settled ? outcome : { kept: forest[i], lost: 0, unseen: 0, proofs: [] },
+    ),
     informer: first?.by,
   };
 }

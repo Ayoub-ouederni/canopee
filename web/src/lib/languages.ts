@@ -40,6 +40,15 @@ export interface Texts {
   prove(first: string, last: string): string;
   /** The photo that the village just opened answers the loss. */
   found: string;
+  /** Photos taken weeks apart show the loss: a single other one cannot cancel it. */
+  tooLate: string;
+  /** The photo proves a part of the forest that the contract did not see at the end. */
+  useful: string;
+  /** Title of what is still asked after a loss: the rest of the forest. */
+  rest: string;
+  reading: string;
+  /** When something fails. Without it, the page says what, in English. */
+  problem?: string;
   left(day: string, left: string): string;
   running(first: string, last: string): string;
   soon(start: string, first: string, last: string): string;
@@ -50,6 +59,7 @@ export interface Texts {
   minutes(count: number): string;
   received: string;
   expected: string;
+  coming: string;
   dollars: string;
   look: string;
   /** Same button, after a loss. */
@@ -99,17 +109,23 @@ export const TEXTS: Record<Language, Texts> = {
     prove: (first, last) =>
       `Are the trees still there? Press the button. It looks for a photo that proves it, taken between ${first} and ${last}.`,
     found: "This photo shows trees where they seemed to be missing. Send it.",
+    tooLate:
+      "Several photos show it, weeks apart. One more photo is not enough to prove the contrary. Talk to the fund.",
+    useful: "This photo shows a part of your forest that still had to be seen. Send it.",
+    rest: "For the rest of your forest",
+    reading: "Reading the agreement on the network…",
     left: (day, left) => `${day}. You have ${left} left.`,
     running: (first, last) => `The photos taken between ${first} and ${last} decide the money.`,
     soon: (start, first, last) =>
       `The agreement starts on ${start}. The photos taken between ${first} and ${last} decide the money.`,
-    paid: (day) => `The money comes after ${day}.`,
+    paid: (day) => `The money can come from ${day}.`,
     due: "The money can come now.",
     days: (count) => `${count} days`,
     hours: (count) => `${count} hours`,
     minutes: (count) => (count === 1 ? "1 minute" : `${count} minutes`),
     received: "Received",
     expected: "Still to come if the whole forest stands",
+    coming: "Still to come",
     dollars: "dollars",
     look: "Look at my forest now",
     answer: "Look for a photo that proves it",
@@ -158,17 +174,24 @@ export const TEXTS: Record<Language, Texts> = {
     prove: (first, last) =>
       `As árvores ainda estão lá? Aperte o botão. Ele procura uma foto que prove isso, tirada entre ${first} e ${last}.`,
     found: "Esta foto mostra árvores onde pareciam faltar. Envie-a.",
+    tooLate:
+      "Várias fotos mostram isso, com semanas de intervalo. Mais uma foto não basta para provar o contrário. Fale com o fundo.",
+    useful: "Esta foto mostra uma parte da sua floresta que ainda faltava ver. Envie-a.",
+    rest: "Para o resto da sua floresta",
+    reading: "Lendo o acordo na rede…",
+    problem: "Isso não funcionou. Verifique a conexão e tente de novo em um minuto.",
     left: (day, left) => `${day}. Você ainda tem ${left}.`,
     running: (first, last) => `As fotos tiradas entre ${first} e ${last} decidem o dinheiro.`,
     soon: (start, first, last) =>
       `O acordo começa em ${start}. As fotos tiradas entre ${first} e ${last} decidem o dinheiro.`,
-    paid: (day) => `O dinheiro chega depois de ${day}.`,
+    paid: (day) => `O dinheiro pode chegar a partir de ${day}.`,
     due: "O dinheiro já pode chegar.",
     days: (count) => `${count} dias`,
     hours: (count) => `${count} horas`,
     minutes: (count) => (count === 1 ? "1 minuto" : `${count} minutos`),
     received: "Recebido",
     expected: "A receber se toda a floresta continuar de pé",
+    coming: "Ainda a receber",
     dollars: "dólares",
     look: "Ver minha floresta agora",
     answer: "Procurar uma foto que prove isso",
@@ -217,18 +240,25 @@ export const TEXTS: Record<Language, Texts> = {
     prove: (first, last) =>
       `Les arbres sont toujours là ? Appuyez sur le bouton. Il cherche une photo qui le prouve, prise entre le ${first} et le ${last}.`,
     found: "Cette photo montre des arbres là où ils semblaient manquer. Envoyez-la.",
+    tooLate:
+      "Plusieurs photos le montrent, à des semaines d’écart. Une photo de plus ne suffit pas à prouver le contraire. Parlez-en au fonds.",
+    useful: "Cette photo montre une partie de votre forêt qu’il restait à voir. Envoyez-la.",
+    rest: "Pour le reste de votre forêt",
+    reading: "Lecture de l’accord sur le réseau…",
+    problem: "Cela n’a pas marché. Vérifiez la connexion et réessayez dans une minute.",
     left: (day, left) => `${day}. Il vous reste ${left}.`,
     running: (first, last) =>
       `Ce sont les photos prises entre le ${first} et le ${last} qui décident de l’argent.`,
     soon: (start, first, last) =>
       `L’accord commence le ${start}. Ce sont les photos prises entre le ${first} et le ${last} qui décident de l’argent.`,
-    paid: (day) => `L’argent arrive après le ${day}.`,
+    paid: (day) => `L’argent peut arriver à partir du ${day}.`,
     due: "L’argent peut arriver maintenant.",
     days: (count) => `${count} jours`,
     hours: (count) => `${count} heures`,
     minutes: (count) => (count === 1 ? "1 minute" : `${count} minutes`),
     received: "Reçu",
     expected: "À venir si toute la forêt reste debout",
+    coming: "Encore à venir",
     dollars: "dollars",
     look: "Regarder ma forêt maintenant",
     answer: "Chercher une photo qui le prouve",

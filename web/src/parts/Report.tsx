@@ -3,6 +3,7 @@ import { withReward } from "../lib/facts";
 import {
   describe,
   forestOf,
+  pendingOf,
   stepsOf,
   useAgreement,
   useLatest,
@@ -79,7 +80,9 @@ function Report({ world, subject, agreement }: ReportProps) {
           {after
             ? `${after.view?.isInfrared ? "In infrared. " : ""}${legend(agreement)}`
             : status === "over"
-              ? "No photo was needed: the radar saw the forest through the clouds."
+              ? plots.some(({ stood }) => stood.length > 0)
+                ? "No photo was needed: the radar saw the forest through the clouds."
+                : "No image showed the forest at the end."
               : `No image was needed so far. Those that decide are taken between ${first} and ${last}.`}
         </Picture>
       </div>
@@ -124,7 +127,7 @@ function Report({ world, subject, agreement }: ReportProps) {
 }
 
 function summary(agreement: Agreement): string {
-  const { status, outcome, now, informer, plots } = agreement;
+  const { status, outcome, now, informer } = agreement;
   const total = forestOf(agreement);
   const [kept, lost] = shares([outcome.kept, outcome.lost, outcome.unseen]);
   if (status === "over") {
@@ -132,14 +135,20 @@ function summary(agreement: Agreement): string {
     const back = fund > 0 ? `, and ${dollars(fund)} came back to the fund` : "";
     return `${kept} % of the forest was seen standing at the end, ${hectares(outcome.kept)} hectares of ${hectares(total)}. The village received ${dollars(village)} dollars${back}.`;
   }
-  const end = date(dayOf(Math.max(...plots.map(({ settlesAt }) => settlesAt))));
+  const { settlesAt, isDue } = pendingOf(agreement);
+  const end = date(dayOf(settlesAt));
+  const when = isDue ? "can move now" : `moves by ${end}`;
   const alarm = alarmOf(agreement);
   if (alarm) {
-    return `On the photo of ${date(alarm)}, trees look gone on ${lost} % of the forest. The village can still answer with another image. The money stays locked until ${end}.`;
+    const { days, day, answer } = alarm;
+    const photos = days.length > 1 ? `${days.length} photos, one of them of` : "the photo of";
+    const chance = answer && !isDue ? " The village can still answer with another image." : "";
+    return `On ${photos} ${date(day)}, trees look gone on ${lost} % of the forest.${chance} The rest of the money ${when}.`;
   }
   if (outcome.kept > 0) {
-    return `${kept} % of the forest was already seen standing at the end, and no loss is known. The money moves by ${end}.`;
+    return `${kept} % of the forest was already seen standing at the end${lost ? `, and ${lost} % is gone` : ", and no loss is known"}. The rest of the money ${when}.`;
   }
+  if (isDue) return "No image showed the forest at the end. The money can move now.";
   return `No loss is known. ${dollars(now.locked)} dollars are locked, and nobody can take them. They move by ${end}, after an image shows whether the forest still stands.`;
 }
 

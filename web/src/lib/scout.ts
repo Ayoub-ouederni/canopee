@@ -1,6 +1,11 @@
 /** Looks for new photos of the land of an agreement, from a phone or any browser. */
+import {
+  alarmOf as findAlarm,
+  answersLoss,
+  proofDays as findProofDays,
+} from "../../../sdk/alarm.js";
 import { daysAfter, NoReceipt, search } from "../../../sdk/copernicus.js";
-import { ANSWER_DAYS, judge, PROOF_DAYS } from "../../../sdk/rule.js";
+import { ANSWER_DAYS, judge } from "../../../sdk/rule.js";
 import { IMAGE } from "../../../sdk/place.js";
 import { download, isClear, paint, type Candidate } from "./anywhere";
 import { submit, type Agreement, type Plot } from "./game";
@@ -24,8 +29,8 @@ export interface Shot {
   still: number;
   gone: number;
   total: number;
-  /** Whether the contract would learn something from it. */
-  isUseful: boolean;
+  /** What the contract would learn from it: trees that seemed gone, or a part that it did not see. */
+  use?: "answer" | "proof";
   picture: OpenPicture;
   /** The land on this photo, and what surrounds it. */
   view: View;
@@ -37,65 +42,97 @@ export type News =
   | { kind: "nothing"; since: string }
   | { kind: "shot"; shot: Shot };
 
-/** The photo that shows a loss that someone can still answer, if there is one. */
-export function alarmOf({ plots }: Agreement): string | undefined {
-  const alarms = plots
-    .filter(({ settled, outcome }) => !settled && outcome.lost > 0)
-    .flatMap(({ sights, lost }) => sights.filter(({ gone }) => gone.some((is, i) => is && lost[i])))
-    .map(({ day }) => day);
-  return alarms.sort().at(-1);
+/** What accuses the parcels whose money is still locked, and which photos can answer. */
+export function alarmOf({ plots }: Agreement) {
+  return findAlarm(plots.filter(({ settled }) => !settled));
 }
 
 /** First and last day of the photos that can prove that the forest was kept. */
 export function proofDays({ period }: Agreement): [string, string] {
-  const last = String(period[1]);
-  return [daysAfter(last, 1 - PROOF_DAYS), daysAfter(last, ANSWER_DAYS)];
+  return findProofDays(String(period[0]), String(period[1])) as [string, string];
 }
 
-/** Goes through the latest photos of the land, until one shows it. */
+/**
+ * Goes through the latest photos of the land, until one shows it. After a loss, the photos that could
+ * answer it come first, then those that could prove the rest of the forest.
+ */
 export async function* scout(world: World, agreement: Agreement): AsyncGenerator<News> {
   yield { kind: "searching" };
   const { plots } = agreement;
+  const open = plots.filter(({ settled }) => !settled);
   const alarm = alarmOf(agreement);
   const [firstProof, end] = proofDays(agreement);
-  const to = [today(), alarm ? daysAfter(alarm, ANSWER_DAYS) : end].sort()[0]!;
-  const from = alarm ? daysAfter(alarm, 1) : daysAfter(to, -SPAN);
+  const latest = [today(), end].sort()[0]!;
+  const recent: [string, string] = [daysAfter(latest, -SPAN), latest];
+  const spans: [string, string][] = [];
+  if (alarm) {
+    const { days } = alarm;
+    const last = daysAfter(days.at(-1)!, ANSWER_DAYS);
+    spans.push(alarm.answer ?? [daysAfter(days[0]!, 1), last]);
+    const isLeft = open.some(({ outcome }) => outcome.unseen > 0);
+    if (isLeft && today() >= firstProof) {
+      spans.push([recent[0] > firstProof ? recent[0] : firstProof, latest]);
+    }
+  } else spans.push(recent);
   const land = { ...frameOf(plots), tile: plots[0]!.parcel.tile };
   const area = widen(land);
-  const found: Candidate[] =
-    from > to ? [] : await search(land, json, { date: `${from}-${to}`, clouds: CLOUDS });
-  for (const candidate of found.slice(0, TRIES)) {
-    const { day, product } = candidate;
-    yield { kind: "opening", day };
-    if (!(await isClear(world, candidate, land, 0.2))) {
-      yield { kind: "cloudy", day };
-      continue;
+  const tried = new Set<string>();
+  let best: Shot | undefined;
+
+  for (const [from, last] of spans) {
+    const to = [today(), last].sort()[0]!;
+    const found: Candidate[] =
+      from > to ? [] : await search(land, json, { date: `${from}-${to}`, clouds: CLOUDS });
+    for (const candidate of found.filter(({ product }) => !tried.has(product)).slice(0, TRIES)) {
+      const { day, product } = candidate;
+      tried.add(product);
+      yield { kind: "opening", day };
+      if (!(await isClear(world, candidate, land, 0.2))) {
+        yield { kind: "cloudy", day };
+        continue;
+      }
+      const opened = await download(world, product, area).catch((error) => {
+        if (!(error instanceof NoReceipt)) throw error;
+      });
+      if (!opened) continue;
+      const { picture } = opened;
+      const seen = plots.map((plot) => {
+        const { pixels } = world.look(picture, plot.parcel);
+        return { plot, views: pixels.map((pixel, i) => judge(plot.usual[i]!, pixel)) };
+      });
+      const views = seen.flatMap(({ views }) => views);
+      const count = (kind: string) => views.filter((view) => view === kind).length;
+      const [still, gone] = [count("still"), count("gone")];
+      if (still + gone === 0) {
+        yield { kind: "cloudy", day };
+        continue;
+      }
+      const isProof = day >= firstProof && day <= end;
+      const shows = seen.filter(({ plot }) => !plot.settled);
+      const use = shows.some(({ plot, views }) =>
+        answersLoss(
+          plot,
+          day,
+          views.map((view) => view === "still"),
+        ),
+      )
+        ? "answer"
+        : isProof &&
+            shows.some(({ plot: { kept, lost, forest }, views }) =>
+              views.some((view, i) => view === "still" && forest[i] && !kept[i] && !lost[i]),
+            )
+          ? "proof"
+          : undefined;
+      const total = views.filter((view) => view !== "none").length;
+      const view = { image: paint(world, picture, area), area, isInfrared: true };
+      const shot: Shot = { day, still, gone, total, use, picture, view };
+      if (use) return yield { kind: "shot", shot };
+      best ??= shot;
+      break;
     }
-    const opened = await download(world, product, area).catch((error) => {
-      if (!(error instanceof NoReceipt)) throw error;
-    });
-    if (!opened) continue;
-    const { picture } = opened;
-    const views = plots.flatMap(({ usual, parcel, lost }) =>
-      world.look(picture, parcel).pixels.map((pixel, i) => ({
-        view: judge(usual[i]!, pixel),
-        isLost: lost[i]!,
-      })),
-    );
-    const count = (kind: string) => views.filter(({ view }) => view === kind).length;
-    const answers = views.some(({ view, isLost }) => view === "still" && isLost);
-    const [still, gone] = [count("still"), count("gone")];
-    if (still + gone === 0) {
-      yield { kind: "cloudy", day };
-      continue;
-    }
-    const total = views.filter(({ view }) => view !== "none").length;
-    const isUseful = alarm ? answers : day >= firstProof && still > 0;
-    const view = { image: paint(world, picture, area), area, isInfrared: true };
-    yield { kind: "shot", shot: { day, still, gone, total, isUseful, picture, view } };
-    return;
   }
-  yield { kind: "nothing", since: from };
+  if (best) yield { kind: "shot", shot: best };
+  else yield { kind: "nothing", since: spans.at(-1)![0] };
 }
 
 const views = new Map<string, Promise<View | undefined>>();

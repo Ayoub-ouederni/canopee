@@ -3,13 +3,12 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
-import { daysAfter } from "../sdk/copernicus.js";
-import { toHex } from "../sdk/evidence.js";
+import { alarmOf, proofDays } from "../sdk/alarm.js";
+import { readBits, toHex } from "../sdk/evidence.js";
 import { askFriendbot, Contract, findServer } from "../sdk/network.js";
 import { fit } from "../sdk/place.js";
 import { FILES } from "../sdk/prover.js";
 import { BANDS, unpackBand } from "../sdk/radar.js";
-import { ANSWER_DAYS, PROOF_DAYS } from "../sdk/rule.js";
 import { locate, root } from "./copernicus.mjs";
 
 export const RPC_URLS = [
@@ -132,6 +131,18 @@ export async function stateOf(contracts, id) {
     }),
     radar: plot.stood.map(String),
   }));
+  // The loss that can still be answered, if there is one.
+  const alarm = alarmOf(
+    plots
+      .filter(({ plot }) => !plot.settled)
+      .map(({ plot, report }) => {
+        const bits = (bytes) => readBits(bytes, plot.usual.length);
+        const read = ({ day, still, gone }) => {
+          return { day: String(day), still: bits(still), gone: bits(gone) };
+        };
+        return { lost: bits(report.lost), sights: plot.sights.map(read) };
+      }),
+  );
   const total = (what) => parcels.reduce((sum, parcel) => sum + parcel[what], 0);
   return {
     agreement: toHex(id),
@@ -140,7 +151,7 @@ export async function stateOf(contracts, id) {
     first_day: String(terms.first_day),
     last_day: last,
     // Only images of these days can prove that the forest stands.
-    proof_days: [daysAfter(last, 1 - PROOF_DAYS), daysAfter(last, ANSWER_DAYS)],
+    proof_days: proofDays(String(terms.first_day), last),
     references: seen_on.map(String).sort(),
     has_radar: terms.radar,
     money: {
@@ -152,6 +163,7 @@ export async function stateOf(contracts, id) {
     standing: total("standing"),
     gone: total("gone"),
     unseen: total("unseen"),
+    alarm,
     parcels,
   };
 }
@@ -186,13 +198,18 @@ export function hectaresOf(pixels) {
 /**
  * Writes what happened to an agreement in `deployments/watched.json`, if it is there: the page and
  * the report for donors link to these transactions, because the network forgets them in a week.
+ *
+ * @param suspects days of the photos that show a loss that nothing confirmed or answered yet: the
+ *   watcher looks at them again until something does
  */
-export function record(id, steps) {
+export function record(id, steps, suspects) {
   const file = "deployments/watched.json";
   const watched = readJson(file);
   const one = watched.find(({ agreement }) => agreement === toHex(id));
-  if (!one || steps.length === 0) return;
-  one.steps = [...(one.steps ?? []), ...steps];
+  if (!one) return;
+  if (steps.length > 0) one.steps = [...(one.steps ?? []), ...steps];
+  if (suspects?.length > 0) one.suspects = suspects;
+  else if (suspects) delete one.suspects;
   writeJson(file, watched);
 }
 

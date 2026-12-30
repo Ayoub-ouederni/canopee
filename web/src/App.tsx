@@ -173,8 +173,8 @@ function VillagePage({ world, subject, language, onLanguage }: VillagePageProps)
   const { agreement, problem, refresh } = useAgreement(world, subject);
   return (
     <main className="village-page">
-      {problem && <p className="problem">{problem}</p>}
-      {!agreement && !problem && <p role="status">Reading the agreement on the network…</p>}
+      {problem && <p className="problem">{TEXTS[language].problem ?? problem}</p>}
+      {!agreement && !problem && <p role="status">{TEXTS[language].reading}</p>}
       {agreement && (
         <Village
           world={world}

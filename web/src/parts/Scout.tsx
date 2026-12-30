@@ -36,7 +36,7 @@ export function Scout(props: Props) {
   const run = async (job: () => Promise<void>) => {
     setBusy(true);
     setProblem(undefined);
-    await job().catch((error) => setProblem(explain(error).text));
+    await job().catch((error) => setProblem(texts.problem ?? explain(error).text));
     setBusy(false);
   };
   const look = () =>
@@ -59,7 +59,7 @@ export function Scout(props: Props) {
 
   const shot = news.flatMap((one) => (one.kind === "shot" ? one.shot : []))[0];
   const isAlert = agreement.status === "alert";
-  const advice = shot && !shot.isUseful && adviceOn(shot);
+  const advice = shot && !shot.use && adviceOn(shot);
   function adviceOn({ gone, total }: Shot): string | undefined {
     if (isAlert) return texts.noAnswer;
     // The page says more about a large loss above this button.
@@ -72,7 +72,7 @@ export function Scout(props: Props) {
         <p key={"day" in one ? one.day : one.kind}>{tell(one, texts, write)}</p>
       ))}
       {advice && <p>{advice}</p>}
-      {shot?.isUseful && !transaction && (
+      {shot?.use && !transaction && (
         <button className="main" disabled={busy} onClick={() => share(shot)}>
           {busy ? texts.sending : texts.send}
         </button>

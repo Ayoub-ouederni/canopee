@@ -15,7 +15,7 @@ It needs Node 22.15 or newer, and nothing else: no install, no build, no environ
 | Command | What it does | Needs |
 |---|---|---|
 | `npm run verify` | Signatures, certificates and hashes, with standard tools only | openssl, and b3sum or uv |
-| `npm test` | Rules, proof maker and web server, offline, in a few seconds | `npm ci` |
+| `npm test` | Rules, warnings, words of the screens, proof maker and web server, offline, in a few seconds | `npm ci` |
 | `npm run test:contracts` | The contracts on real images: cheats, limits, random stories, floods, costs. `CANOPEE_STORIES=5000` plays more stories | Rust |
 | `npm run test:page` | Plays the page on the test network: eleven journeys side by side, in about four minutes. `npm run test:page webkit cheats rain` chooses the engine and the journeys | `npm ci`, `npx playwright install chromium` |
 | `npm run look -- --latitude 43.36 --longitude 2.18 --day 20260819` | Asks the contract about any place on Earth, with an image that it downloads. `--radar` for the radar | `npm ci` |
@@ -54,14 +54,15 @@ npm run --silent watch -- --json
 # [{ "place": "Pará", "agreement": "c6d1…", "last_day": "20270831", "proof_days": [first, last],
 #    "money": {…}, "hectares": 449, "standing": 0, "gone": 0, "unseen": 1247,
 #    "parcels": [{ …, "settled": false, "settles_at": "2027-12-05T00:00:00.000Z" }],
-#    "looked": […], "suspected": 0, "found": […], "sent": […] }]
+#    "looked": […], "suspected": 0, "suspects": [], "found": […], "sent": […] }]
 ```
 
-- `standing`, `gone` and `unseen` count pixels of 60 m, as the contract sees them now. `suspected` counts those that the latest photos call gone and that the contract does not know yet.
+- `standing`, `gone` and `unseen` count pixels of 60 m, as the contract sees them now. `suspected` counts those that the latest photos call gone and that the contract does not know yet, and `suspects` gives the days of these photos.
+- `alarm` is only there when the contract knows of a loss that no photo has answered: `day` is the first photo that accuses, `days` all of them, and `answer` the first and last day of a photo that could cancel them all. Without `answer`, one photo is not enough.
 - `found` is what would change something. Nothing is sent without `--send`; `sent` then gives the transactions.
 - If a command fails, the document is `{ "error": "…" }` and the exit code is not 0. When the contract refuses, `refusal` gives the name of the refusal. In the list of `watch`, an agreement that could not be read has its own `error`, and the others are still there.
 
-`npm run alert -- watch.json` turns the answer of `watch` into warnings for the fund. It only prints them: `--send` opens issues on GitHub, and needs `GITHUB_TOKEN` and `GITHUB_REPOSITORY`. When to warn is decided in `sdk/alerts.js`.
+`npm run alert -- watch.json` turns the answer of `watch` into warnings for the fund. It only prints them: `--send` opens, updates and closes issues on GitHub, and needs `GITHUB_TOKEN` and `GITHUB_REPOSITORY`. When to warn is decided in `sdk/alerts.js`.
 
 ## Where things are
 
@@ -80,7 +81,8 @@ contracts/test-dollar    Play money
 contracts/example        A contract to copy: it asks the reader whether a forest stands
 sdk/                     For Node and browsers. evidence.js: what a transaction carries. prover.js: the decoder.
                          copernicus.js and radar.js: where images and receipts are. place.js: coordinates.
-                         rule.js, plan.js, money.js: the same rules as the contracts. alerts.js: when to warn the fund. relay.js: see below
+                         rule.js, plan.js, money.js: the same rules as the contracts. alarm.js: which photos accuse, and
+                         which can answer. alerts.js: when to warn the fund. relay.js: see below
 tools/                   Commands. tools/python: the studies
 web/                     Source of the page (React). In web/src/lib, facts.ts: the answers for the fund.
                          scout.ts: looks for a new photo. languages.ts: the words of the village
@@ -100,5 +102,5 @@ data/                    Photos and radar images: signed receipts and the pieces
 - What a stranger can add to an entry has a limit, and `nobody_can_flood_an_agreement` checks that the money still moves.
 - In the inner loops of `crates/core/src/jp2/block.rs`, do not merge the small functions into one `match`: the network charges every branch, and the cost grows ten times.
 - Instruction costs are tests. Run `cargo test --release --test costs -- --nocapture` after a change in `crates/core`.
-- The money that the page shows must be the money that the contract sends: `sdk/money.js` and `contracts/agreement/src/money.rs` change together.
+- The money that the page shows must be the money that the contract sends: `sdk/money.js` and `contracts/agreement/src/money.rs` change together. So do `sdk/alarm.js` and `contracts/agreement/src/judge.rs`.
 - After a change in `crates` or `contracts`, rebuild with `npm run build:contracts`, then `deploy`, `stories` and `extend`.

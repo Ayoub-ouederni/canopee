@@ -41,10 +41,15 @@ export function percent(part: number, total: number): number {
   return total ? Math.round((100 * part) / total) : 0;
 }
 
+/** A share that is not nothing is never written as 0 %. */
+export function share(part: number, total: number): number {
+  return part > 0 ? Math.max(1, percent(part, total)) : 0;
+}
+
 /** Percentages of some parts, which always add up to 100. A part that is not nothing gets 1 at least. */
 export function shares(parts: number[]): number[] {
   const total = parts.reduce((sum, part) => sum + part, 0);
-  const percents = parts.map((part) => (part ? Math.max(1, percent(part, total)) : 0));
+  const percents = parts.map((part) => share(part, total));
   const largest = percents.indexOf(Math.max(...percents));
   const others = percents.reduce((sum, value, i) => (i === largest ? sum : sum + value), 0);
   if (total) percents[largest] = 100 - others;

@@ -1,12 +1,13 @@
 # Watches the agreements of `deployments/watched.json` every day, for free: see `tools/watch.mjs`. Then
 # it warns the fund if trees are gone or if an image is missing: see `tools/alert.mjs`. The warning is
 # an issue of this repository, and GitHub sends an email to everyone who watches it (Watch, Custom,
-# Issues). The variable PAGE of the repository is the address of the page, if it is online.
+# Issues). The variable PAGE of the repository is the address of the page, if it is online. In a fork,
+# switch the issues on first: Settings, General, Features.
 #
 # There is no secret here: anyone can bring what the satellites saw, so this uses a new account of the
 # test network each time, and leaves the bounties to whoever paid for the forest. A copy of this
 # repository can watch other agreements. GitHub stops the daily runs of a public repository after 60
-# days without any commit.
+# days without any commit, so the last step writes the date of the last look every month.
 name: watch
 on:
   schedule:
@@ -27,13 +28,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # This job can write to the repository, so its tools are pinned, and only the two steps that use
+      # the key see it: the warning, and the memory of the watcher.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
       # Photos and outlines of radar images, so that each one is downloaded once.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: cache/S*
           key: images-${{ github.run_id }}
@@ -49,15 +54,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PAGE: ${{ vars.PAGE }}
-      # Rare: only when it brought an image or moved the money.
-      - name: Keep the links to the transactions
+      # Rare: only when it brought an image, moved the money or has a doubt, and once a month.
+      - name: Keep what the watcher must remember
         if: ${{ !cancelled() }}
+        env:
+          KEY: ${{ github.token }}
         run: |
-          git diff --quiet deployments/watched.json && exit
+          month_ago=$(date -d "30 days ago" +%s)
+          if [ "$(git log -1 --format=%ct)" -lt "$month_ago" ]; then date -u +%F > deployments/last-look; fi
+          git add deployments
+          git diff --cached --quiet && exit
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit --message "Record what the watcher did" deployments/watched.json
-          git pull --rebase && git push
+          git commit --message "Record what the watcher did"
+          address="https://x-access-token:$KEY@github.com/$GITHUB_REPOSITORY"
+          git pull --rebase "$address" "$GITHUB_REF_NAME" && git push "$address" "HEAD:$GITHUB_REF_NAME"
       - name: Keep a report
         if: always()
         run: |

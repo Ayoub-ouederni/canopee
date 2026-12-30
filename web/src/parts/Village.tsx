@@ -1,8 +1,6 @@
 import { useState } from "react";
-import { daysAfter } from "../../../sdk/copernicus.js";
-import { ANSWER_DAYS } from "../../../sdk/rule.js";
 import { withReward } from "../lib/facts";
-import { forestOf, latestOf, type Subject } from "../lib/following";
+import { forestOf, latestOf, pendingOf, type Subject } from "../lib/following";
 import type { Agreement } from "../lib/game";
 import { LANGUAGES, TEXTS, writer, type Language, type Texts, type Writer } from "../lib/languages";
 import { alarmOf, proofDays, SMALL, type Shot } from "../lib/scout";
@@ -40,6 +38,9 @@ export function Village(props: Props) {
     shot,
   );
   const now = withReward(agreement.now, informer);
+  const { isDue } = pendingOf(agreement);
+  // Once the time is over, no image changes the money any more.
+  const later = isDue ? agreement.then : agreement.best;
   return (
     <div className="village-view" lang={language}>
       <div className="languages" role="group" aria-label="Language">
@@ -63,7 +64,7 @@ export function Village(props: Props) {
           ))}
         </dl>
       )}
-      {status !== "over" && (
+      {status !== "over" && !isDue && (
         <Scout
           key={`${agreement.id} ${status}`}
           world={world}
@@ -92,9 +93,9 @@ export function Village(props: Props) {
         </div>
         {status !== "over" && (
           <div>
-            <dt>{texts.expected}</dt>
+            <dt>{isDue ? texts.coming : texts.expected}</dt>
             <dd>
-              {write.number(agreement.amount - agreement.advance)} <small>{texts.dollars}</small>
+              {write.number(later.village - agreement.now.village)} <small>{texts.dollars}</small>
             </dd>
           </div>
         )}
@@ -122,7 +123,7 @@ interface Situation {
   rows: [string, string][];
 }
 
-function situation(
+export function situation(
   agreement: Agreement,
   isWatched: boolean,
   texts: Texts,
@@ -136,24 +137,25 @@ function situation(
     const tone = outcome.kept === total ? "good" : "closed";
     return { tone, title: texts.over, sentence: texts.kept(kept), rows: [] };
   }
-  const settlesAt = Math.max(
-    ...plots.filter(({ settled }) => !settled).map((plot) => plot.settlesAt),
-  );
-  const isDue = settlesAt * 1_000 < Date.now();
+  const { lost, unseen, settlesAt, isDue } = pendingOf(agreement);
   const [first, last] = proofDays(agreement);
+  const decide = texts.running(write.day(first), write.day(last));
   const alarm = alarmOf(agreement);
   if (alarm) {
-    const [from, to] = [daysAfter(alarm, 1), daysAfter(alarm, ANSWER_DAYS)].map(write.day);
+    const [from, to] = (alarm.answer ?? []).map(write.day);
+    const answer = from && to ? texts.prove(from, to) : texts.tooLate;
+    const found = shot?.use === "answer" ? texts.found : shot?.use && texts.useful;
+    const before = texts.left(write.day(dayOf(settlesAt)), timeLeft(settlesAt, texts));
+    const rows: [string, string][] = [
+      [texts.what, found || answer],
+      [texts.before, before],
+    ];
+    if (unseen > 0) rows.push([texts.rest, decide]);
     return {
       tone: "alert",
       title: texts.alert,
-      sentence: texts.alarm(write.day(alarm), write.share(outcome.lost, total)),
-      rows: isDue
-        ? [[texts.when, texts.due]]
-        : [
-            [texts.what, shot?.isUseful ? texts.found : texts.prove(from!, to!)],
-            [texts.before, texts.left(write.day(dayOf(settlesAt)), timeLeft(settlesAt, texts))],
-          ],
+      sentence: texts.alarm(write.day(alarm.day), write.share(lost, total)),
+      rows: isDue ? [[texts.when, texts.due]] : rows,
     };
   }
   if (shot && shot.gone > SMALL * shot.total) {
@@ -171,24 +173,29 @@ function situation(
   const seen = [...references, ...days].sort().at(-1)!;
   const isSeen = outcome.kept > 0;
   const start = String(period[0]);
-  const isAsked = !isWatched && outcome.unseen > 0 && today() >= first;
+  const isAsked = !isWatched && !isDue && unseen > 0 && today() >= first;
+  const what = shot?.use
+    ? texts.useful
+    : isAsked
+      ? texts.show
+      : isWatched && !isDue
+        ? texts.nothingRobot
+        : texts.nothingToDo;
+  const when = isDue
+    ? texts.due
+    : unseen === 0
+      ? texts.paid(write.day(dayOf(settlesAt)))
+      : today() < start
+        ? texts.soon(write.day(start), write.day(first), write.day(last))
+        : decide;
   return {
     tone: status,
     isAsked,
     title: texts.standing,
     sentence: isSeen ? texts.proved(kept) : texts.image(write.day(seen)),
     rows: [
-      [texts.what, isAsked ? texts.show : isWatched ? texts.nothingRobot : texts.nothingToDo],
-      [
-        texts.when,
-        isDue
-          ? texts.due
-          : outcome.unseen === 0
-            ? texts.paid(write.day(dayOf(settlesAt)))
-            : today() < start
-              ? texts.soon(write.day(start), write.day(first), write.day(last))
-              : texts.running(write.day(first), write.day(last)),
-      ],
+      [texts.what, what],
+      [texts.when, when],
     ],
   };
 }

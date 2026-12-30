@@ -2,12 +2,10 @@
  * What a fund asks first, answered without any word of the trade: where is the money, what keeps it
  * there, and until when.
  */
-import { ANSWER_DAYS } from "../../../sdk/rule.js";
-import { daysAfter } from "../../../sdk/copernicus.js";
-import { forestOf } from "./following";
+import { forestOf, pendingOf } from "./following";
 import type { Agreement, Shares } from "./game";
 import { alarmOf, proofDays } from "./scout";
-import { date, dayOf, dollars, percent, today } from "./words";
+import { date, dayOf, dollars, share, today } from "./words";
 import type { Person } from "./world";
 
 export interface Fact {
@@ -24,17 +22,8 @@ export function withReward(shares: Shares, informer?: Person): Shares {
 
 /** @param isWatched whether the robot looks at this agreement every day */
 export function factsOf(agreement: Agreement, isWatched: boolean): Fact[] {
-  const { status, plots } = agreement;
-  if (status === "over") return [closedMoney(agreement), closedForest(agreement)];
-  const settlesAt = Math.max(
-    ...plots.filter(({ settled }) => !settled).map((plot) => plot.settlesAt),
-  );
-  const isDue = settlesAt * 1_000 < Date.now();
-  return [
-    lockedMoney(agreement),
-    waiting(agreement, isWatched, isDue),
-    until(agreement, settlesAt),
-  ];
+  if (agreement.status === "over") return [closedMoney(agreement), closedForest(agreement)];
+  return [lockedMoney(agreement), waiting(agreement, isWatched), until(agreement)];
 }
 
 function lockedMoney({ now, amount, advance, bounty }: Agreement): Fact {
@@ -47,9 +36,10 @@ function lockedMoney({ now, amount, advance, bounty }: Agreement): Fact {
   };
 }
 
-function waiting(agreement: Agreement, isWatched: boolean, isDue: boolean): Fact {
+function waiting(agreement: Agreement, isWatched: boolean): Fact {
   const question = "What is it waiting for?";
-  const { outcome, period, hasRadar } = agreement;
+  const { period, hasRadar } = agreement;
+  const { kept, lost, unseen, isDue } = pendingOf(agreement);
   const total = forestOf(agreement);
   const [first, last] = proofDays(agreement).map(date);
   const start = String(period[0]);
@@ -61,32 +51,45 @@ function waiting(agreement: Agreement, isWatched: boolean, isDue: boolean): Fact
   }
   const alarm = alarmOf(agreement);
   if (alarm) {
-    const [from, to] = [daysAfter(alarm, 1), daysAfter(alarm, ANSWER_DAYS)].map(date);
+    const { day, days, answer } = alarm;
+    const photos = days.length > 1 ? `${days.length} photos, one of them of` : "the photo of";
+    const chance = answer
+      ? `If they still stand, an image taken between ${date(answer[0])} and ${date(answer[1])} proves it.`
+      : "These photos were taken weeks apart: one more image is not enough to prove the contrary.";
+    const rest =
+      unseen > 0
+        ? ` The rest of the forest must be seen standing on an image taken between ${first} and ${last}.`
+        : "";
     return {
       question,
       answer: "An answer from the village",
-      more: `On the photo of ${date(alarm)}, trees look gone on ${percent(outcome.lost, total)} % of the forest. If they still stand, an image taken between ${from} and ${to} proves it.`,
+      more: `On ${photos} ${date(day)}, trees look gone on ${share(lost, total)} % of the forest. ${chance}${rest}`,
     };
   }
-  if (outcome.unseen === 0) {
+  if (unseen === 0) {
     return {
       question,
       answer: "Only for the date",
-      more: "The whole forest was seen standing at the end. Until that date, someone can still show a loss.",
+      more: `${agreement.plots.some(({ settled }) => settled) ? "The rest of the forest" : "The whole forest"} was seen standing at the end. Until that date, someone can still show a loss.`,
     };
   }
   const robot = isWatched
     ? ` You have nothing to do: a robot looks at the new photos every day${hasRadar ? ", and asks the radar when there are clouds" : ""}.`
     : "";
   const when = `between ${first} and ${last}`;
-  if (outcome.kept > 0) {
+  if (kept > 0 || agreement.outcome.kept > 0) {
     return {
       question,
       answer: "A clear image of the rest of the forest",
-      more: `${percent(outcome.kept, total)} % was already seen standing. The rest must be seen on an image taken ${when}.${robot}`,
+      more: `${share(agreement.outcome.kept, total)} % was already seen standing. The rest must be seen on an image taken ${when}.${robot}`,
     };
   }
-  const known = today() < start ? `The agreement starts on ${date(start)}.` : "No loss is known.";
+  const known =
+    today() < start
+      ? `The agreement starts on ${date(start)}.`
+      : agreement.outcome.lost > 0
+        ? ""
+        : "No loss is known.";
   return {
     question,
     answer: "An image that shows the forest standing",
@@ -94,23 +97,32 @@ function waiting(agreement: Agreement, isWatched: boolean, isDue: boolean): Fact
   };
 }
 
-function until(agreement: Agreement, settlesAt: number): Fact {
+function until(agreement: Agreement): Fact {
   const question = "Until when?";
-  const { outcome, plots, informer } = agreement;
+  const { plots, informer } = agreement;
+  const { lost, unseen, settlesAt, isDue } = pendingOf(agreement);
   const then = withReward(agreement.then, informer);
   const answer = moment(settlesAt);
-  if (outcome.lost > 0) {
+  if (isDue) {
+    const more = `The village will have ${dollars(then.village)} dollars in all, and ${dollars(then.fund)} come back to you.`;
+    return { question, answer, more };
+  }
+  if (lost > 0 && unseen > 0) {
+    const more = `Without an answer, the village is not paid for the part where trees look gone, and the money kept for it comes back to you. For the rest, it is paid for each hectare that was seen standing.`;
+    return { question, answer, more };
+  }
+  if (lost > 0) {
     const more = `Without an answer, the village will have ${dollars(then.village)} dollars in all, and ${dollars(then.fund)} come back to you.`;
     return { question, answer, more };
   }
-  if (outcome.unseen === 0) {
+  if (unseen === 0) {
     return {
       question,
       answer,
       more: `Then the village gets the rest: ${dollars(then.village)} in all.`,
     };
   }
-  const soonest = moment(Math.max(...plots.map(({ lossesUntil }) => lossesUntil)));
+  const soonest = moment(plots[0]!.lossesUntil);
   return {
     question,
     answer: `${answer} at the latest`,
@@ -131,7 +143,7 @@ function closedMoney({ now, informer }: Agreement): Fact {
 
 function closedForest(agreement: Agreement): Fact {
   const { outcome, now, advance } = agreement;
-  const kept = percent(outcome.kept, forestOf(agreement));
+  const kept = share(outcome.kept, forestOf(agreement));
   const more =
     now.village > advance
       ? `The village was paid for the ${kept} % of its forest that was seen standing at the end.`

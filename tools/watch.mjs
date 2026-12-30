@@ -15,10 +15,11 @@
  * With `--json`, the standard output is one JSON document: see `AGENTS.md`. `tools/alert.mjs` reads it
  * to warn the fund.
  */
+import { alarmOf, follows, proofDays } from "../sdk/alarm.js";
 import { daysAfter } from "../sdk/copernicus.js";
-import { fromHex, readBits } from "../sdk/evidence.js";
+import { fromHex, readBits, toHex } from "../sdk/evidence.js";
 import { planPhotos, suspectOf } from "../sdk/plan.js";
-import { ANSWER_DAYS, judge, PROOF_DAYS, STANDING } from "../sdk/rule.js";
+import { ANSWER_DAYS, judge, STANDING } from "../sdk/rule.js";
 import { search } from "./copernicus.mjs";
 import { cutPhoto, look, openPhoto } from "./pictures.mjs";
 import { isOutlined, sketchChange } from "./radar.mjs";
@@ -76,13 +77,14 @@ async function watch(id) {
   const before = await describe(contracts, id);
   const [first, last] = [String(terms.first_day), String(terms.last_day)];
   const until = daysAfter(last, ANSWER_DAYS);
-  const agreement = { id, terms, seasons: seen_on.map(String), first, last, until };
+  const { suspects = [] } = watched.find((one) => one.agreement === toHex(id)) ?? {};
+  const agreement = { id, terms, seasons: seen_on.map(String), first, last, until, suspects };
   if (today < first) {
     console.log(`\nThe period starts on ${first}.`);
-    return { ...before, looked: [], suspected: 0, found: [], sent: [] };
+    return { ...before, looked: [], suspected: 0, suspects: [], found: [], sent: [] };
   }
 
-  const { plans, looked } = await watchPhotos(agreement);
+  const { plans, looked, unread } = await watchPhotos(agreement);
   if (terms.radar) await askRadar(agreement, plans);
   const pictures = plans.flatMap(({ pictures }) => pictures);
   for (const { index, what } of pictures) {
@@ -92,12 +94,15 @@ async function watch(id) {
   if (send) for (const picture of pictures) sent.push(...(await attempt(picture)));
   if (pictures.length === 0) console.log("\nNothing to bring today.");
   sent.push(...(await settle(agreement)));
-  record(id, sent);
+  const suspected = plans.flatMap(({ suspected }) => (suspected.pixels > 0 ? [suspected] : []));
+  const days = [...new Set([...unread, ...suspected.flatMap(({ days }) => days)])].sort();
+  if (send) record(id, sent, days);
   if (send && pictures.length > 0) await describe(contracts, id);
   return {
     ...(sent.length > 0 ? await stateOf(contracts, id) : before),
     looked,
-    suspected: plans.reduce((sum, { suspected }) => sum + suspected, 0),
+    suspected: suspected.reduce((sum, { pixels }) => sum + pixels, 0),
+    suspects: days,
     found: pictures.map(({ index, day, what }) => ({ parcel: index, day, what })),
     sent,
   };
@@ -107,24 +112,32 @@ async function watch(id) {
  * For each open parcel, the photos to bring, the pixels that need another proof after them, and those
  * that may be gone. Also what each photo shows.
  */
-async function watchPhotos({ id, terms, seasons, first, last, until }) {
+async function watchPhotos({ id, terms, seasons, first, last, until, suspects }) {
   const plots = await openPlots(id, terms);
   const oldest = daysAfter(today, -span);
-  const from = first > oldest ? first : oldest;
+  // After weeks of clouds, a photo that shows a loss is old, and still the last word.
+  const isNeeded = (day) => day >= oldest || suspects.includes(day);
+  const from = [first, [oldest, ...suspects].sort()[0]].sort()[1];
   const to = until < today ? until : today;
-  const found =
+  const all =
     from > to ? [] : await search(terms.land[0], { date: `${from}-${to}`, clouds: CLOUDS });
+  const found = all.filter(({ day }) => isNeeded(day));
   console.log(`\n${found.length || "No"} recent photos of the period without too many clouds`);
 
   const shots = plots.map(() => []);
   const looked = [];
+  // Old photos that could not be opened today, to try again tomorrow.
+  const unread = [];
   for (const { product, day } of found.reverse()) {
     const known = ({ plot }) => plot.sights.some((sight) => day === `${sight.day}`);
     if (plots.every(known)) continue;
     const photo = await openPhoto(product).catch((error) =>
       console.log(`${day}  ${error.message}`),
     );
-    if (!photo) continue;
+    if (!photo) {
+      if (suspects.includes(day)) unread.push(day);
+      continue;
+    }
     const counts = { still: 0, gone: 0 };
     plots.forEach((opened, at) => {
       if (known(opened)) return;
@@ -165,18 +178,18 @@ async function watchPhotos({ id, terms, seasons, first, last, until }) {
       return { kind: "photo", who, index, day, why, what: `the photo of ${day} ${why}`, bring };
     });
     const suspected = suspectOf(state, shots[at]);
-    return { ...opened, sights, pictures, unseen, suspected };
+    return { ...opened, state, pictures, unseen, suspected };
   });
-  return { plans, looked };
+  return { plans, looked, unread };
 }
 
 /**
  * Asks the radar what the photos could not tell, and corrects the plans: it proves that a forest
  * stands under clouds, and it warns when a photo shows a loss that is only haze.
  */
-async function askRadar({ id, first, last, until }, plans) {
+async function askRadar({ id, first, last }, plans) {
   for (const plan of plans) {
-    const { index, parcel, plot, report, sights } = plan;
+    const { index, parcel, plot, state } = plan;
     /** Nine images whose first pass is between two days, and that show the whole parcel standing. */
     const find = async (from, to) => {
       const isIn = (day) => day >= from && day <= to;
@@ -205,18 +218,19 @@ async function askRadar({ id, first, last, until }, plans) {
       const { day } = picture;
       if (!(await find(daysAfter(day, 1), daysAfter(day, ANSWER_DAYS)))) continue;
       console.log(`Parcel ${index}: haze on ${day}, because the radar sees the forest after it`);
-      plan.suspected = 0;
+      plan.suspected = { pixels: 0, days: [] };
       plan.pictures = plan.pictures.filter((other) => other !== picture);
     }
     // Someone else may have shown such a photo.
-    const alarm = sights.findLast(({ gone }) => gone.some(Boolean));
-    if (report.outcome.lost > 0 && alarm) {
-      const choice = await find(daysAfter(alarm.day, 1), daysAfter(alarm.day, ANSWER_DAYS));
-      if (choice) add(choice);
+    const answers = [];
+    for (const loss of alarmOf([state])?.days ?? []) {
+      if (answers.some(({ passes: [{ day }] }) => follows(day, loss))) continue;
+      const choice = await find(daysAfter(loss, 1), daysAfter(loss, ANSWER_DAYS));
+      if (choice) answers.push(choice);
     }
+    answers.forEach(add);
     if (plan.unseen > 0) {
-      const start = daysAfter(last, 1 - PROOF_DAYS);
-      const choice = await find(start > first ? start : first, until);
+      const choice = await find(...proofDays(first, last));
       if (!choice) continue;
       // The radar proves the whole parcel at once.
       plan.pictures = plan.pictures.filter(({ why }) => !why?.startsWith("proves"));

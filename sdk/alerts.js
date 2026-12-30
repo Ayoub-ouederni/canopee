@@ -2,8 +2,7 @@
  * What a fund must know between two visits, in the words of someone who never heard of a contract: a
  * loss, or the missing image that keeps the money locked. `tools/alert.mjs` sends it.
  */
-import { daysAfter, daysBetween } from "./copernicus.js";
-import { ANSWER_DAYS } from "./rule.js";
+import { daysBetween } from "./copernicus.js";
 
 /** Smallest suspicion worth a message, as a share of the forest and in pixels: 2 %, and 3 hectares. */
 const SUSPECTED = { share: 0.02, pixels: 8 };
@@ -43,35 +42,40 @@ export function alertsOf(watched, today) {
 }
 
 function lossOf(watched, open, lost, forest) {
-  // The latest photo that accuses: an answer must come within the 30 days that follow it.
-  const day = open
-    .flatMap(({ photos }) => photos.filter(({ gone }) => gone > 0).map(({ day }) => day))
-    .sort()
-    .at(-1);
-  const [from, to] = [daysAfter(day, 1), daysAfter(day, ANSWER_DAYS)];
+  const { day, days, answer } = watched.alarm;
+  const shown =
+    days.length > 1
+      ? `${days.length} satellite photos, one of them of **${words(day)}**, show`
+      : `The satellite photo of **${words(day)}** shows`;
+  const [from, to] = (answer ?? []).map(words);
+  const chance = answer
+    ? `another image, taken between ${from} and ${to}, cancels this alert${days.length > 1 ? ", or most of it" : ""}. The robot looks for one every day, and the village can look from its own screen.`
+    : "but these photos were taken weeks apart, so a single other image is not enough to cancel this alert.";
   return {
     kind: "loss",
-    stage: `shown ${day} ${lost}`,
-    title: `Trees are gone: ${nameOf(watched)}`,
-    body: `The satellite photo of **${words(day)}** shows that trees are gone on **${share(lost, forest)}** of the forest, about ${hectares(lost)} hectares.
+    stage: `shown ${days.at(-1)} ${lost}`,
+    title: `Trees look gone: ${nameOf(watched)}`,
+    body: `${shown} fewer trees on **${share(lost, forest)}** of the forest, about ${hectares(lost)} hectares.
 
 **Where is the money?** Still locked. Nothing has moved, and nobody can take it.
 
-**What can you do?** Call the village. If the trees still stand, smoke or haze may have fooled the photo: another image, taken between ${words(from)} and ${words(to)}, cancels this alert. The robot looks for one every day, and the village can look from its own screen. You have nothing to send.
+**What can you do?** Call the village. Smoke or haze can fool a photo: ${chance} You have nothing to send.
 
 **Until when?** ${words(endOf(open))}. If nobody answers by then, the village is not paid for this part, and the money kept for it comes back to you.`,
   };
 }
 
-function suspicionOf({ suspected, looked, ...watched }, forest) {
-  const day = looked.findLast(({ gone }) => gone > 0)?.day;
+function suspicionOf({ suspected, suspects, ...watched }, forest) {
+  const day = suspects?.at(-1);
+  // A message each time that the surface doubles, and not for each new photo.
+  const size = Math.floor(Math.log2(suspected / SUSPECTED.pixels));
   return {
     kind: "loss",
-    stage: "suspected",
+    stage: `suspected ${size}`,
     title: `Trees may be gone: ${nameOf(watched)}`,
     body: `A recent satellite photo${day ? `, of **${words(day)}**,` : ""} shows fewer trees on **${share(suspected, forest)}** of the forest, about ${hectares(suspected)} hectares. It can be a cut, and it can be smoke or haze.
 
-**Where is the money?** Still locked. This photo was not used against the village.
+**Where is the money?** Still locked. The robot did not use this photo against the village.
 
 **What can you do?** You can already call the village and ask what happened there. The robot waits for other photos before it accuses anyone.
 
@@ -97,6 +101,28 @@ function missingOf(watched, open, missing, forest, reminder) {
   };
 }
 
+/**
+ * What to say when a trouble is over. Never good news without an image that shows it.
+ *
+ * @param kind of the message that is not needed any more
+ */
+export function endingOf({ parcels, standing, gone, unseen, suspected }, kind) {
+  if (parcels.every(({ settled }) => settled)) {
+    return "The money has moved: this agreement is closed.";
+  }
+  const forest = standing + gone + unseen;
+  if (kind === "missing") {
+    const lost = gone > 0 ? `, and ${share(gone, forest)} looks gone` : "";
+    return `Images now show almost all of the forest, or the money of the rest has moved: ${share(standing, forest)} was seen standing at the end${lost}.`;
+  }
+  if (gone > 0) {
+    return "The money of the part where trees are gone has moved: the village was not paid for these trees.";
+  }
+  return suspected > 0
+    ? "Later images show most of these trees standing. What is left is too small to worry about: it is often haze."
+    : "Good news: later images show these trees standing.";
+}
+
 /** The day when the money of the last open parcel moves. */
 function endOf(open) {
   const [last] = open
@@ -119,6 +145,7 @@ function words(day) {
 
 /** A share that is not nothing is never written as 0 %. */
 function share(part, total) {
+  if (part === 0) return "0 %";
   return `${Math.max(1, Math.round((100 * part) / total))} %`;
 }
 

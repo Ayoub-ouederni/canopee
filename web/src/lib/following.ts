@@ -97,6 +97,22 @@ export function forestOf({ outcome }: Agreement): number {
   return outcome.kept + outcome.lost + outcome.unseen;
 }
 
+/** What is known of the parcels whose money is still locked, and when the last of it can move. */
+export function pendingOf({ plots }: Agreement) {
+  const open = plots.filter(({ settled }) => !settled);
+  const sum = (what: "kept" | "lost" | "unseen") =>
+    open.reduce((sum, { outcome }) => sum + outcome[what], 0);
+  const settlesAt = Math.max(...open.map((plot) => plot.settlesAt));
+  return {
+    kept: sum("kept"),
+    lost: sum("lost"),
+    unseen: sum("unseen"),
+    settlesAt,
+    /** The contract refuses any new image, and anyone can ask it to send the money. */
+    isDue: open.length > 0 && settlesAt * 1_000 < Date.now(),
+  };
+}
+
 /** `449 hectares in Pará, Brazil` */
 export function describe(agreement: Agreement): string {
   const { tile } = agreement.plots[0]!.parcel;

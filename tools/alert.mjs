@@ -10,19 +10,24 @@
  * `.github/workflows/watch.yml`. `PAGE` is the address of the page, if it is online.
  */
 import fs from "node:fs";
-import { alertsOf } from "../sdk/alerts.js";
+import { alertsOf, endingOf } from "../sdk/alerts.js";
 
 const { GITHUB_TOKEN, GITHUB_REPOSITORY, PAGE } = process.env;
+const { GITHUB_API_URL = "https://api.github.com" } = process.env;
 const [file] = process.argv.slice(2).filter((word) => !word.startsWith("--"));
 const send = process.argv.includes("--send");
 if (!file) fail("Usage: npm run alert -- watch.json [--send] [--trial]");
 if (send && !(GITHUB_TOKEN && GITHUB_REPOSITORY)) fail("--send needs GITHUB_TOKEN");
 const LABEL = "forest alert";
+const MARK = /<!-- canopee ([0-9a-f]{64}) (\w+) (.+) -->/;
+const OVER = "over and closed";
 const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
 
-const known = send ? await openIssues() : [];
+const known = send ? await knownIssues() : [];
+const watched = JSON.parse(fs.readFileSync(file));
+if (!Array.isArray(watched)) fail(`The watcher failed: ${watched.error}`);
 // Nothing is known today of an agreement that the watcher could not read: its issues stay as they are.
-const results = JSON.parse(fs.readFileSync(file)).filter(({ error }) => !error);
+const results = watched.filter(({ error }) => !error);
 for (const result of results) {
   const alerts = alertsOf(result, today);
   for (const alert of alerts) await tell(result, alert);
@@ -31,7 +36,9 @@ for (const result of results) {
   for (const issue of known.filter(isOver)) await close(result, issue);
 }
 if (process.argv.includes("--trial")) {
-  await tell(results[0], {
+  const [any] = watched;
+  if (!any) fail("There is no agreement to watch");
+  await tell(any, {
     kind: "trial",
     stage: today,
     title: "Trial: this is how an alert arrives",
@@ -42,42 +49,56 @@ if (process.argv.includes("--trial")) {
 /** One issue for each trouble of each agreement, and a comment when there is something new. */
 async function tell({ agreement: id, contract }, { kind, stage, title, body }) {
   const page = PAGE && `[See this forest](${new URL(`#fund/${id}`, PAGE)}) · `;
-  const proof = `[public record](https://stellar.expert/explorer/testnet/contract/${contract})`;
-  const text = `${body}\n\n---\n${page || ""}${proof} · play money, on a test network`;
-  const mark = `<!-- canopee ${id} ${kind} ${stage} -->`;
+  const record = `https://stellar.expert/explorer/testnet/contract/${contract}`;
+  const proof = contract ? `[public record](${record}) · ` : "";
+  const text = `${body}\n\n---\n${page || ""}${proof}play money, on a test network`;
   const same = known.find((issue) => issue.id === id && issue.kind === kind);
-  if (same?.stage === stage) return console.log(`Already said: ${title}`);
+  // Someone who closed the issue by hand knows this already, and does not want it again every day.
+  if (same && !isNews(stage, same.stage)) return console.log(`Already said: ${title}`);
   console.log(`${same ? "News" : "New"}: ${title}\n\n${text}\n`);
   if (!send) return;
-  if (!same) return github("issues", { title, body: `${text}\n${mark}`, labels: [LABEL] });
+  const marked = `${text}\n${markOf(id, kind, stage)}`;
+  if (!same) return github("issues", { title, body: marked, labels: [LABEL] });
   await github(`issues/${same.number}/comments`, { body: text });
-  await github(`issues/${same.number}`, { title, body: `${text}\n${mark}` }, "PATCH");
+  await github(`issues/${same.number}`, { title, body: marked, state: "open" }, "PATCH");
 }
 
-async function close({ parcels }, { number, kind }) {
-  const isPaid = parcels.every(({ settled }) => settled);
-  const good =
-    kind === "loss"
-      ? "Good news: later images show these trees standing."
-      : "Good news: an image shows the forest now.";
-  const body = isPaid ? "The money has moved: this agreement is closed." : good;
-  console.log(`Closed: issue ${number}. ${body}`);
-  await github(`issues/${number}/comments`, { body });
-  await github(`issues/${number}`, { state: "closed" }, "PATCH");
+/** A suspicion only comes back when it grows. */
+function isNews(stage, before) {
+  const [now, then] = [stage, before].map((text) => /^suspected (\d+)$/.exec(text)?.[1]);
+  return now && then ? Number(now) > Number(then) : stage !== before;
 }
 
-/** The open issues that this command made, with what their hidden mark says. */
-async function openIssues() {
-  const query = new URLSearchParams({ state: "open", labels: LABEL, per_page: "100" });
+async function close(result, { number, id, kind, state, text }) {
+  const isOpen = state === "open";
+  if (isOpen) {
+    const body = endingOf(result, kind);
+    console.log(`Closed: issue ${number}. ${body}`);
+    await github(`issues/${number}/comments`, { body });
+  }
+  // The same trouble can come back one day: it will then be a new issue.
+  const body = text.replace(MARK, markOf(id, kind, OVER));
+  await github(`issues/${number}`, { body, state: "closed" }, "PATCH");
+}
+
+/** What an issue is about, hidden at its end. */
+function markOf(id, kind, stage) {
+  return `<!-- canopee ${id} ${kind} ${stage} -->`;
+}
+
+/** The latest issues that this command made, except those of the troubles that are over. */
+async function knownIssues() {
+  const query = new URLSearchParams({ state: "all", labels: LABEL, per_page: "100" });
   const issues = await github(`issues?${query}`);
-  return issues.flatMap(({ number, body }) => {
-    const mark = /<!-- canopee ([0-9a-f]{64}) (\w+) (.+) -->/.exec(body ?? "");
-    return mark ? [{ number, id: mark[1], kind: mark[2], stage: mark[3] }] : [];
+  return issues.flatMap(({ number, state, body: text, user }) => {
+    // Only what this task wrote itself: anyone can open an issue in a public repository.
+    const [, id, kind, stage] = (user?.type === "Bot" && MARK.exec(text)) || [];
+    return id && stage !== OVER ? [{ number, state, text, id, kind, stage }] : [];
   });
 }
 
 async function github(path, body, method = body ? "POST" : "GET") {
-  const answer = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}/${path}`, {
+  const answer = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
     method,
     body: body && JSON.stringify(body),
     headers: {

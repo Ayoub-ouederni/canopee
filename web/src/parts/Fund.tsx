@@ -3,6 +3,7 @@ import { factsOf, withReward } from "../lib/facts";
 import {
   describe,
   forestOf,
+  pendingOf,
   stepsOf,
   useAgreement,
   useLatest,
@@ -103,7 +104,7 @@ function Latest({ world, subject, agreement, onSent }: Props) {
           ` Later, the radar of ${date(radar)} saw ${land.length > 1 ? "a parcel" : "it"} standing through the clouds.`}
         {!shot && outcome.kept + outcome.lost > 0 && ` ${legend(agreement)}`}
       </figcaption>
-      {status !== "over" && (
+      {status !== "over" && !pendingOf(agreement).isDue && (
         <Scout
           key={`${agreement.id} ${status}`}
           world={world}
@@ -346,12 +347,10 @@ function Row(props: { world: World; subject: Subject; isChosen: boolean }) {
 }
 
 function brief(agreement: Agreement): string {
-  const { status, period, plots } = agreement;
+  const { status, period } = agreement;
   if (status === "over") return "Closed";
-  const settlesAt = Math.max(
-    ...plots.filter(({ settled }) => !settled).map((plot) => plot.settlesAt),
-  );
-  if (settlesAt * 1_000 < Date.now()) return "The money can move now";
+  const { settlesAt, isDue } = pendingOf(agreement);
+  if (isDue) return "The money can move now";
   const end = date(dayOf(settlesAt));
   if (status === "alert") return `Trees look gone: the village can answer until ${end}`;
   if (today() < String(period[0])) return `Starts on ${date(period[0])}`;
