@@ -20,7 +20,7 @@ import cells
 from labels import TILES
 
 API = "https://planetarycomputer.microsoft.com/api"
-ORBITS = {"20LKP": 156, "20LKQ": 156, "20MRT": 10, "21MYS": 39, "22MDB": 68, "19LFK": 54}
+ORBITS = {"20LKP": 156, "20LKQ": 156, "20MRT": 10, "21MYS": 39, "22MDB": 68, "19LFK": 54, "23MLN": 24}
 SIDE = cells.SIDE
 STEPS = (1, 2, 3)  # one line in 1, 2 or 3
 

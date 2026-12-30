@@ -103,8 +103,9 @@ async function lookAtPhoto() {
       : "\n## forest   .. no forest   ~~ cloud or shadow",
   );
   if (!usual) {
-    const good = share(({ clear, index }) => clear && index >= FOREST) >= 90;
-    console.log(`This photo ${good ? "can" : "cannot"} be a reference for an agreement.`);
+    const forest = share(({ clear, index }) => clear && index >= FOREST);
+    const good = forest >= 90;
+    console.log(`${forest} % forest: this photo ${good ? "can" : "cannot"} be a reference.`);
   }
   const { instructions } = call.simulationData.transactionData.resources;
   console.log(`Read by the contract with ${Math.round(instructions / 1e6)} million instructions.`);
