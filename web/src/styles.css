@@ -1166,8 +1166,18 @@ rect.unseen {
   gap: 0.7rem;
 }
 
+/* Next to the phone of the village, there is only room for one column. */
+.two .glance {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.two .latest .landmap {
+  max-width: 24rem;
+}
+
 .answers {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 1rem;
 }
@@ -1700,13 +1710,9 @@ table .shares li {
   font-stretch: 88%;
 }
 
-@media (max-width: 80rem) {
-  .two .glance {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .two .landmap {
-    max-width: 24rem;
+@media (min-width: 42.01rem) {
+  .fund-page tbody th {
+    min-width: 11.5rem;
   }
 }
 

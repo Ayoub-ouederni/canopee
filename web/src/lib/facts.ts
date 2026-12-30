@@ -43,7 +43,7 @@ function lockedMoney({ now, amount, advance, bounty }: Agreement): Fact {
   return {
     question: "Where is the money?",
     answer: `${dollars(now.locked)} dollars are locked`,
-    more: `Nobody can take them, not even you. A contract holds them: a small program that nobody can change. ${isWhole ? parts : ""}The village already received ${dollars(now.village)}.`,
+    more: `Nobody can take them, not even you. A contract holds them: a small program that nobody can change. ${isWhole ? parts : ""}Another ${dollars(now.village)} already went to the village.`,
   };
 }
 
@@ -76,7 +76,7 @@ function waiting(agreement: Agreement, isWatched: boolean, isDue: boolean): Fact
     };
   }
   const robot = isWatched
-    ? ` A robot looks at the new photos every day${hasRadar ? ", and asks the radar when there are clouds" : ""}.`
+    ? ` You have nothing to do: a robot looks at the new photos every day${hasRadar ? ", and asks the radar when there are clouds" : ""}.`
     : "";
   const when = `between ${first} and ${last}`;
   if (outcome.kept > 0) {

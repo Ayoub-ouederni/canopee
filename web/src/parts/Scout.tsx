@@ -12,6 +12,8 @@ interface Props {
   write: Writer;
   /** Words of the button, if they are not those of the village. */
   label?: string;
+  /** The village has to bring a photo: the button is the thing to do. */
+  isAsked?: boolean;
   /** The land was found on a photo: the map can show it. */
   onShot(shot?: Shot): void;
   /** Something was sent: the agreement may have changed. */
@@ -19,7 +21,8 @@ interface Props {
 }
 
 /** A button that looks at the forest from space, and sends the photo if it helps. */
-export function Scout({ world, agreement, texts, write, label, onShot, onSent }: Props) {
+export function Scout(props: Props) {
+  const { world, agreement, texts, write, label, isAsked, onShot, onSent } = props;
   const [news, setNews] = useState<News[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -83,7 +86,7 @@ export function Scout({ world, agreement, texts, write, label, onShot, onSent }:
       {problem && <p className="problem">{problem}</p>}
       {!shot && (
         <>
-          <button className={label ? "" : "main"} disabled={busy} onClick={look}>
+          <button className={isAlert || isAsked ? "main" : ""} disabled={busy} onClick={look}>
             {label ?? (isAlert ? texts.answer : texts.look)}
           </button>
           <small>{texts.weight}</small>

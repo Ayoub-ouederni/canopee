@@ -32,7 +32,13 @@ export function Village(props: Props) {
   const isWatched = world.watched.some(({ agreement: id }) => id === agreement.id);
   const latest = latestOf(agreement, subject, true);
   const day = shot?.day ?? latest?.day;
-  const { tone, title, sentence, rows } = situation(agreement, isWatched, texts, write, shot);
+  const { tone, title, sentence, rows, isAsked } = situation(
+    agreement,
+    isWatched,
+    texts,
+    write,
+    shot,
+  );
   const now = withReward(agreement.now, informer);
   return (
     <div className="village-view" lang={language}>
@@ -64,6 +70,7 @@ export function Village(props: Props) {
           agreement={agreement}
           texts={texts}
           write={write}
+          isAsked={isAsked}
           onShot={setShot}
           onSent={onSent}
         />
@@ -109,6 +116,8 @@ interface Situation {
   tone: string;
   title: string;
   sentence: string;
+  /** The village has to show a photo. */
+  isAsked?: boolean;
   /** What to do, and until when. */
   rows: [string, string][];
 }
@@ -162,13 +171,14 @@ function situation(
   const seen = [...references, ...days].sort().at(-1)!;
   const isSeen = outcome.kept > 0;
   const start = String(period[0]);
-  const mustLook = !isWatched && outcome.unseen > 0 && today() >= first;
+  const isAsked = !isWatched && outcome.unseen > 0 && today() >= first;
   return {
     tone: status,
+    isAsked,
     title: texts.standing,
     sentence: isSeen ? texts.proved(kept) : texts.image(write.day(seen)),
     rows: [
-      [texts.what, mustLook ? texts.show : isWatched ? texts.nothingRobot : texts.nothingToDo],
+      [texts.what, isAsked ? texts.show : isWatched ? texts.nothingRobot : texts.nothingToDo],
       [
         texts.when,
         isDue

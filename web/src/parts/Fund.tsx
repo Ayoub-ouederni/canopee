@@ -92,8 +92,11 @@ function Latest({ world, subject, agreement, onSent }: Props) {
           </>
         ) : (
           <>
-            <b>Latest photo that counts: {date(latest.day)}.</b>{" "}
-            {shownOn(forestOf(agreement), latest.still, latest.gone)} {drawn(latest)}
+            <b>Latest photo: {date(latest.day)}.</b>{" "}
+            {latest.still === undefined
+              ? "The forest stood inside the white lines, before the agreement."
+              : shownOn(forestOf(agreement), latest.still, latest.gone)}{" "}
+            {drawn(latest)}
           </>
         )}
         {isRadarNewer &&
@@ -131,7 +134,7 @@ function drawn({ view, isOpening }: ReturnType<typeof useLatest>): string | unde
   return view.isInfrared ? `Infrared colours. ${TEXTS.en.colours}.` : undefined;
 }
 
-function shownOn(total: number, still = total, gone = 0): string {
+function shownOn(total: number, still: number, gone = 0): string {
   if (gone === 0) return "The forest stands.";
   const [stands, isGone] = shares([still, gone, total - still - gone]);
   return `It shows ${stands} % of the forest standing, and ${isGone} % gone.`;
@@ -142,7 +145,7 @@ export function Land({ agreement }: { agreement: Agreement }) {
   const { kept, lost, unseen } = agreement.outcome;
   const [first, second, third] = shares([kept, lost, unseen]);
   const percents = { kept: first, lost: second, unseen: third };
-  const names = { kept: "standing", lost: "gone", unseen: "still to be\u00a0seen" };
+  const names = { kept: "standing", lost: "gone", unseen: "still to be seen at the\u00a0end" };
   if (agreement.status === "over") names.unseen = "not\u00a0seen";
   return (
     <ul className="shares">

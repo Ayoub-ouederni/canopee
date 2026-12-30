@@ -120,7 +120,7 @@ export function App() {
             <a href="#method">How it knows</a>
           </nav>
         )}
-        <span className="network">Stellar test network</span>
+        <span className="network">Stellar test network, play money</span>
       </header>
       {world && chosen ? (
         // An agreement that is being played goes on behind the other screens.

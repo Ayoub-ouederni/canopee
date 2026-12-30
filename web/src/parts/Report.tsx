@@ -67,7 +67,7 @@ function Report({ world, subject, agreement }: ReportProps) {
       </header>
       <div className="before-after">
         <Picture agreement={agreement} title="Before" day={before?.day} view={before?.view} isPlain>
-          The forest when the money was locked.
+          The forest before the agreement.
         </Picture>
         <Picture
           agreement={agreement}
@@ -104,12 +104,12 @@ function Report({ world, subject, agreement }: ReportProps) {
       </section>
       <footer>
         <p>
-          The agreement runs from {date(period[0])} to {date(period[1])}. The village received{" "}
-          {dollars(advance)} in advance and keeps it. The photos come from the European satellite
-          Sentinel-2{hasRadar && ", and the radar from Sentinel-1"}. A public contract checks their
-          signature, reads them by itself and sends the money: neither the fund nor the village can
-          change its answer. It sees cuts of a few hectares, not a few missing trees, and nobody
-          checked it on the ground.
+          The agreement runs from {date(period[0])} to {date(period[1])}. The village got{" "}
+          {dollars(advance)} of its dollars in advance, and keeps them. The photos come from the
+          European satellite Sentinel-2{hasRadar && ", and the radar from Sentinel-1"}. A public
+          contract checks their signature, reads them by itself and sends the money: neither the
+          fund nor the village can change its answer. It sees cuts of a few hectares, not a few
+          missing trees, and nobody checked it on the ground.
         </p>
         <p>
           <b>
