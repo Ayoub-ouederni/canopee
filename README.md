@@ -1,5 +1,7 @@
 # Canopée
 
+**[Try it online](https://ayoub-ouederni.github.io/canopee/)** (no wallet; checking a new place of your own needs `npm start`) · **[Watch the demo video](https://ayoub-ouederni.github.io/canopee/demo.mp4)**
+
 **A Stellar contract that looks at a forest before it pays. No oracle and no judge: it checks the signature of satellite images, reads the pixels itself, and pays a community for the part of its forest that still stands. When clouds hide the trees, it reads radar.**
 
 ![Two parcels in the rainy season. On the photo, clouds hide them both. On the radar, the contract sees that one still stands and that the other one changed](docs/clouds.jpg)
