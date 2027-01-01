@@ -165,20 +165,6 @@ npm test          # the tools and the server, offline
 
 The demo runs on the Stellar test network with play money. The satellite images, their signatures, the contracts, the transactions and the refusals are real. The agreements are simulated, about real places in Brazil, with periods that are already over and a one-minute time to answer so that each story can be played at once. On the page, each visitor plays on a private copy of the agreement contract.
 
-## Related work
-
-[An article of 2019](https://www.frontiersin.org/journals/blockchain/articles/10.3389/fbloc.2019.00021/text) describes it for wildlife corridors in Namibia. Projects close to this one:
-
-| Project | What it does | What differs here |
-|---|---|---|
-| [HazeChain](https://github.com/ShermaineYap/hazechain-IEEEHack) | An escrow pays villages if satellites see no fire | An oracle reports the result; Canopée reads the image in the contract |
-| [CanopyCheck](https://github.com/SavvySID/CanopyCheck) | Freezes carbon credits when two of three checkers see a loss | Checkers send numbers; there is no checker here |
-| [AgentCarbon](https://github.com/luongnhan9999/AgentCarbon) | AI validators judge satellite data, then release an escrow | A fixed rule on signed bytes, no AI |
-| [ZKanopy](https://github.com/MrPrinceAli/zkanopy) | Zero-knowledge proof that a farm did not deforest | The image source is an oracle there; no payment |
-| [Stormchest](https://github.com/fatmanur38/stormchest) and [TillSeal](https://github.com/Kevincruz2005/tillseal), in this hackathon | Contracts that trust a signed source: disaster alerts, and shop receipts whose till certificate is checked in the contract | They read signed text; Canopée goes from the signature to the pixels |
-
-We found no other contract, on any chain, that decodes a signed satellite image itself.
-
 ## Reuse the readers
 
 The two readers hold no money and make no decision, so any Stellar project can call them: drought insurance, burnt areas, flooded fields. [A small contract](contracts/example/src/lib.rs) shows how: it asks the reader whether a dense forest covered a place on a day, and answers yes or no. It is on the test network. `npm run example` asks it about two places on 22 August 2026: yes for the forest, no for the pasture.
