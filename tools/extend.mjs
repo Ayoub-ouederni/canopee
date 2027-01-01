@@ -41,6 +41,8 @@ await extend("contracts", instances);
 for (const name of names) {
   const hash = Buffer.from(deployment[name].wasm_hash, "hex");
   const code = new xdr.LedgerKeyContractCode({ hash });
+  // The fee of a transaction holds at most 429 XLM: the largest codes take two steps.
+  await extend(`code of ${name}`, [xdr.LedgerKey.contractCode(code)], LIFE / 2);
   await extend(`code of ${name}`, [xdr.LedgerKey.contractCode(code)]);
 }
 const readings = await readingsOfTheDemo();
@@ -83,16 +85,16 @@ async function readingsOfTheDemo() {
   return known;
 }
 
-async function extend(what, keys) {
+async function extend(what, keys, life = LIFE) {
   const { entries, latestLedger } = await server.getLedgerEntries(...keys);
   const shortest = Math.min(...entries.map((entry) => entry.liveUntilLedgerSeq)) - latestLedger;
   if (entries.length < keys.length) throw new Error(`${what}: archived, deploy again`);
-  if (shortest > LIFE * 0.9) return console.log(`${what}: ${days(shortest)} days left`);
+  if (shortest > life * 0.9) return console.log(`${what}: ${days(shortest)} days left`);
 
   const source = await server.getAccount(account.publicKey());
   const { networkPassphrase } = options;
   const built = new TransactionBuilder(source, { fee: "10000", networkPassphrase })
-    .addOperation(Operation.extendFootprintTtl({ extendTo: LIFE }))
+    .addOperation(Operation.extendFootprintTtl({ extendTo: life }))
     .setSorobanData(new SorobanDataBuilder().setReadOnly(keys).build())
     .setTimeout(120)
     .build();
@@ -102,7 +104,7 @@ async function extend(what, keys) {
   const answer = await server.pollTransaction(hash, { attempts: 40 });
   if (answer.status !== "SUCCESS") throw new Error(`${what}: transaction ${hash} ${answer.status}`);
   const fee = (Number(answer.resultXdr.feeCharged) / 1e7).toFixed(1);
-  console.log(`${what}: from ${days(shortest)} to ${days(LIFE)} days, ${fee} XLM\n  ${hash}`);
+  console.log(`${what}: from ${days(shortest)} to ${days(life)} days, ${fee} XLM\n  ${hash}`);
 }
 
 function days(ledgers) {
