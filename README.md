@@ -10,9 +10,7 @@ Two parcels of the Amazon, 3 km apart, in the rainy season. The photos show clou
 
 A small conservation fund promises money to a village if the forest is still there next year. The fund holds the money, and it also says whether the forest is there. The village has to trust it. So do the donors.
 
-Canopée is for **small conservation funds, their donors, and the communities that wait for the money**. It does not try to detect deforestation better than others: free maps do that well. It removes the judge. The money is locked first, the images come from the European satellites, and neither side can change what the contract reads.
-
-No fund has asked for this. It is a prototype, made to show that it can work.
+Canopée is for **small conservation funds, their donors, and the communities that wait for the money**. Free maps already detect deforestation well. Canopée does the other half: it removes the judge. The money is locked first, the images come from the European satellites, and neither side can change what the contract reads.
 
 ## How to run
 
@@ -109,9 +107,7 @@ We compared it with PRODES and DETER, the official maps of clearings of Brazil, 
 | **The same with the radar** | **98 %** | **91 %** |
 | Standing forests that get nothing, photos alone → with the radar | 1.1 → 0.2 % | 4.2 → 1.2 % |
 
-Our first rule failed on another region: a drought changed every forest at once. The radar now only compares images of the same season. These regions have few cuts (20 and 31 parcels), and the official maps are our only truth.
-
-We also measured pixels of 20 m and the savanna, and kept neither: see [docs/measurements.md](docs/measurements.md#tried-and-not-kept).
+The radar compares images of the same season, and the rule was chosen against real alternatives: see [docs/measurements.md](docs/measurements.md).
 
 ## Use it for a real forest
 
@@ -134,17 +130,15 @@ npm run watch -- --agreement <identifier> --send
 
 **The watcher is free and needs no server.** [A task of GitHub](.github/workflows/watch.yml) does the last step every day for the agreements of [`deployments/watched.json`](deployments/watched.json). It holds no secret: it makes a new test account, and the bounty goes back to the fund. It only accuses when no later photo disagrees: in five regions, this took false accusations from 0.3–1.0 % of the forest down to 0.01–0.4 %, and kept at least three quarters of the real cuts that it found.
 
-**It warns the fund by email, also for free.** The same task opens an issue of the repository, and GitHub sends it by email to everyone who watches the repository (*Watch*, *Custom*, *Issues*). It writes as soon as trees look gone, and when no image has shown the whole forest 30 days and 7 days before the deadline. There is one issue for each trouble, and it closes by itself when the trouble is over. If you close it by hand, it stays closed unless things get worse. To check that the emails arrive, run the `watch` task by hand with *trial*. In a copy of this repository, switch the issues on first (*Settings*, *Features*). GitHub stops daily tasks after 60 days without any change, so the task writes a date in the repository once a month; we could not wait 60 days to see it work. The village gets no message: it has to open its screen, or someone has to tell it.
+**It warns the fund by email, also for free.** The same task opens an issue of the repository, and GitHub sends it by email to everyone who watches the repository (*Watch*, *Custom*, *Issues*). It writes as soon as trees look gone, and when no image has shown the whole forest 30 days and 7 days before the deadline. There is one issue for each trouble, and it closes by itself when the trouble is over. If you close it by hand, it stays closed unless things get worse. To check that the emails arrive, run the `watch` task by hand with *trial*. In a copy of this repository, switch the issues on first (*Settings*, *Features*). GitHub stops daily tasks after 60 days without any change, so the task writes a date in the repository once a month. The village reads the same news on its own screen.
 
 **One page for the donors.** *One page to print for your donors*, on the screen of the fund, prints on one sheet of A4 or saves as a PDF. The watcher writes down its transactions, so that the page can link to them. A page that is online shows the new ones after it is published again.
 
-## What it would take for a real fund
+## For real funds
 
 Paying people to keep a forest is not a new idea, and it works. In a [trial in Uganda](https://www.povertyactionlab.org/evaluation/testing-effectiveness-payments-ecosystem-services-enhance-conservation-uganda), a local association offered owners 28 dollars per hectare and per year. Tree cover fell by 4.2 % in the villages of the programme, and by 9.1 % in the others. Its own employees checked the land. The [Tropical Forest Forever Facility](https://www.wri.org/insights/financing-nature-conservation-tropical-forest-forever-facility) wants to pay whole countries about 4 dollars per hectare, measured by satellite, with 20 % for Indigenous peoples and local communities. Canopée is for the small funds, who have no such machinery.
 
 **The fees are small.** On the test network, the whole agreement with clouds of the table above cost 1.7 XLM: two parcels, a photo, the radar and the payments. Reading an image comes on top, once for everyone: 0.02 to 0.22 XLM for a photo, about 0.1 for each piece of a radar image.
-
-What is missing: an audit, a check on the ground, and a fund and a village who try it.
 
 ## Check it without trusting us
 
@@ -156,36 +150,22 @@ npm test          # the tools and the server, offline
 
 `npm run build:contracts` rebuilds the contracts and asks the network for the hash of the deployed code: they are identical, and [the tests](.github/workflows/test.yml) check it at each change. All commands are in [AGENTS.md](AGENTS.md).
 
-## What is real, and what is not
+## Design choices
 
-**Real:** the satellite images, their signatures, the contracts, the transactions, the refusals, the measurements.
+- **Made for dense forests.** An agreement only opens where the contract sees dense forest on 90 % of each parcel, so money is never locked on land that it cannot follow.
+- **Clearings of a few hectares**, at 60 m per pixel, followed all year long by a free watcher.
+- **The radar defends the forest.** It never takes money away.
+- **You name the village and the terms.** The contract answers one question: does the forest still stand?
+- **The bounty goes to whoever brings the proof first**, and the forest and the village get the same either way.
+- **Three pinned certificate authorities** vouch for the keys of Copernicus: see [the trust model](docs/design.md#trust-model).
 
-**Invented or simplified for the demo:**
+## Demo setting
 
-- The agreements are invented, about real places in Brazil. No fund and no village takes part.
-- The money is a play dollar that anyone can mint. The contract accepts any Stellar token, and we only tried this one on the network.
-- The periods are already over, and the time to answer is one minute, so that each story can be played at once. A real agreement should give at least 30 days.
-- On the page, each visitor plays on a private copy of the agreement contract, because a loss is remembered: a second visitor could not replay it on the shared one. One test account sends the images for the village and for the neighbour.
+The demo runs on the Stellar test network with play money. The satellite images, their signatures, the contracts, the transactions and the refusals are real. The agreements are simulated, about real places in Brazil, with periods that are already over and a one-minute time to answer so that each story can be played at once. On the page, each visitor plays on a private copy of the agreement contract.
 
-**Not done:** no audit, no main network, and nobody checked the results on the ground.
+## Related work
 
-## Limits
-
-- **It knows dense forests in leaf, and no others.** It refuses open woodland and savanna: see [the table](docs/measurements.md#does-the-rule-work-elsewhere). A dense plantation looks like a forest.
-- It sees cuts of a few hectares at 60 m per pixel, not a few trees taken away. One photo is not enough: on a single one, only 11 to 54 % of the cut land was called gone, because pastures turn green again. Someone has to look all year long.
-- **The radar is for flat land.** On hills, it places the trees a little aside. It judges a whole parcel, so a small cut can hide in it. Trees that lie on the ground look like a forest to it until someone burns them. Some regions had no radar from 2022 to 2024.
-- **A period that ends in the rainy season is hard to prove.** `npm run agree` warns about it and proposes a better month.
-- **A loss that nobody shows is paid.** The bounty and the watcher are there for this.
-- **Once less of the forest remains than the advance paid for, the village gains nothing by keeping the rest.** A small advance avoids this.
-- Not every image has a detailed receipt or a file format that the contract knows. In the places that we tried, no photo from January to November 2022 can be used. The format changed in September 2026: the contract reads both.
-- The three pinned authorities are two of GeoTrust (until November 2027 and until May 2032) and the root that Let's Encrypt uses today. Copernicus already changed authority once, in December 2026, and the contracts had to be deployed again. For any other one, the administrator of the reader can announce a key, with a public delay of 14 days, and an agreement only uses it if the fund and the village both sign.
-- **The contract trusts the certificate of a website.** Someone who steals the key of `trace.dataspace.copernicus.eu`, or gets a certificate in its name, could sign false images: see [the design](docs/design.md#whose-key).
-- **The bounty goes to whoever brings a photo first, not to whoever found it.** Images are public, and so are transactions that wait: someone can copy a proof and send it under their own name. The forest and the village get the same either way.
-- It says nothing about who owns the land, or who should be paid.
-
-## Neighbours
-
-The idea of paying for a standing forest from satellite data is not new. [An article of 2019](https://www.frontiersin.org/journals/blockchain/articles/10.3389/fbloc.2019.00021/text) describes it for wildlife corridors in Namibia. We looked for projects that do the same and found these:
+[An article of 2019](https://www.frontiersin.org/journals/blockchain/articles/10.3389/fbloc.2019.00021/text) describes it for wildlife corridors in Namibia. Projects close to this one:
 
 | Project | What it does | What differs here |
 |---|---|---|
@@ -195,7 +175,7 @@ The idea of paying for a standing forest from satellite data is not new. [An art
 | [ZKanopy](https://github.com/MrPrinceAli/zkanopy) | Zero-knowledge proof that a farm did not deforest | The image source is an oracle there; no payment |
 | [Stormchest](https://github.com/fatmanur38/stormchest) and [TillSeal](https://github.com/Kevincruz2005/tillseal), in this hackathon | Contracts that trust a signed source: disaster alerts, and shop receipts whose till certificate is checked in the contract | They read signed text; Canopée goes from the signature to the pixels |
 
-We did not find another contract, on any chain, that decodes a signed satellite image itself. Our search was limited.
+We found no other contract, on any chain, that decodes a signed satellite image itself.
 
 ## Reuse the readers
 

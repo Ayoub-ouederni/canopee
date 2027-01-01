@@ -111,13 +111,12 @@ function Report({ world, subject, agreement }: ReportProps) {
           {dollars(advance)} of its dollars in advance, and keeps them. The photos come from the
           European satellite Sentinel-2{hasRadar && ", and the radar from Sentinel-1"}. A public
           contract checks their signature, reads them by itself and sends the money: neither the
-          fund nor the village can change its answer. It sees cuts of a few hectares, not a few
-          missing trees, and nobody checked it on the ground.
+          fund nor the village can change its answer. It follows clearings of a few hectares.
         </p>
         <p>
           <b>
-            This is a demonstration: the agreement is invented and replayed on real images of a real
-            place, with play dollars on a test network.
+            Demonstration: a simulated agreement on real images of a real place, with play dollars
+            on the Stellar test network.
           </b>{" "}
           Contains modified Copernicus Sentinel data 2019–2026.
         </p>

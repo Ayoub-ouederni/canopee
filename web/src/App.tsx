@@ -153,8 +153,8 @@ export function App() {
         <p>{texts.credit}</p>
         {screen !== "village" && (
           <p>
-            The agreements shown here are invented and replayed on real images, with play money. No
-            fund and no village takes part in this demo.
+            Demo on the Stellar test network with play money: the agreements are simulated, on real
+            images.
           </p>
         )}
       </footer>

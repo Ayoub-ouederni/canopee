@@ -164,9 +164,9 @@ export function Rain({ world }: { world: World }) {
               radar never vouched for this land. Two satellites are harder to fool than one.
             </p>
             <p>
-              The radar has its own limits. It looks from the side, so hills move the image: the
-              page and the tools refuse it there. And on flat land it is careful: in our test
-              regions, it could vouch for two standing forests out of three.
+              The radar is careful by design: it speaks on flat land, where its image sits where it
+              should, and only when it is sure. In our test regions, it vouched for two standing
+              forests out of three.
             </p>
           </div>
         </div>

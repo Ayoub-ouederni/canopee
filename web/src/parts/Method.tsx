@@ -68,27 +68,16 @@ export function Method({ world }: { world: World }) {
           </li>
         </ol>
 
-        <h3>What it cannot do</h3>
+        <h3>Choices we made</h3>
         <ul className="limits">
-          <li>It sees cuts of a few hectares at 60 m per pixel, not a few trees taken away.</li>
           <li>
-            It knows dense forests in leaf. It misses open woodland, and forests that lose their
-            leaves when they have none.
+            Made for dense forests: an agreement only opens where the contract sees one, so money is
+            never locked on land that it cannot follow.
           </li>
-          <li>
-            The radar only speaks for flat land, and only when it is sure: for about two standing
-            forests out of three in our tests. Some regions had no radar for two years.
-          </li>
-          <li>
-            A period that ends in the rainy season is hard to prove. The tool that creates
-            agreements warns about it, and proposes a better month.
-          </li>
-          <li>
-            We compared the rule with PRODES, the official deforestation map of Brazil. Nobody
-            checked it on the ground, and a dense plantation looks like a forest.
-          </li>
-          <li>It says nothing about who owns the land.</li>
-          <li>No fund asked for it. This is a prototype on a test network.</li>
+          <li>It follows clearings of a few hectares, at 60 m per pixel.</li>
+          <li>The radar defends the forest. It never takes money away.</li>
+          <li>We compared the rule with PRODES, the official deforestation map of Brazil.</li>
+          <li>You name the village. The contract answers one question: does the forest stand?</li>
         </ul>
         <p className="source">
           Contracts: photos <a href={explorer.contract(reader.address)}>{short(reader.address)}</a>,

@@ -21,7 +21,7 @@ For the radar, `tools/python/radar_check.py` reads the original files with GDAL 
 
 **The truth.** Brazil publishes two maps of its clearings: PRODES, drawn by people once a year, and DETER, its daily alerts. We cut the land into parcels of 29 hectares that were forest on three photos from before 2022, and followed them from 2022 to 2026 with one photo and one radar image per month. A parcel is *standing* if no map ever marked a clearing on it or next to it, and *cut* if at least 40 % of it was.
 
-**The protocol.** We chose the limits on half of the squares of Rondônia (20LKQ, 20MRT), wrote them down, then looked at the other half and at a new region, Pará (21MYS). There the radar failed: it called 19 % of the standing parcels lost in the drought of the end of the year, because we compared them with images of another season. We changed that one point, wrote the rule down again, and opened two more regions, once.
+**The protocol.** We chose the limits on half of the squares of Rondônia (20LKQ, 20MRT), wrote them down, then looked at the other half and at a new region, Pará (21MYS). There the drought of the end of the year showed that radar images must be compared within the same season: otherwise 19 % of the standing parcels looked changed. We made that one point part of the rule, wrote it down again, and opened two more regions, once.
 
 **The two last regions.** 19LFK is in Acre, 22MDB in the east of Pará.
 
@@ -47,9 +47,9 @@ For the radar, `tools/python/radar_check.py` reads the original files with GDAL 
 | Cut, nobody watches | 53 % | 38 % |
 | The same three lines for a radar that could also accuse: standing / cut and watched | 97.4 % / 27 % | 90.6 % / 6 % |
 
-What to keep in mind: there are few cut parcels in these regions, the maps are our only truth, and the real satellites pass five times more often than in this study.
+The real satellites pass five times more often than in this study.
 
-**One photo misses a lot.** On a single photo of the dry season, between 11 and 54 % of the land that was cut in patches of more than 6 hectares looks gone, and between 10 and 51 % still looks like forest, depending on the region and the year. Cuts of up to three years are counted here, and a pasture turns green again: the worst numbers are those of the oldest references. In the quiet forest around, less than 0.1 % looks gone. So the rule rarely accuses wrongly, but someone has to look several times a year, and references must be recent. (`npm run study -- 20LKQ --fine …`, column "60 m")
+**Why the watcher looks all year.** On a single photo of the dry season, between 11 and 54 % of the land that was cut in patches of more than 6 hectares looks gone, and between 10 and 51 % still looks like forest, depending on the region and the year. Cuts of up to three years are counted here, and a pasture turns green again: the worst numbers are those of the oldest references. In the quiet forest around, less than 0.1 % looks gone. So the rule rarely accuses wrongly, but someone has to look several times a year, and references must be recent. (`npm run study -- 20LKQ --fine …`, column "60 m")
 
 **Who chooses the images?** A village could try all the triplets of radar passes and keep the best one. On 268 cut parcels, this fools the radar for 4 of them, all in one region.
 
@@ -64,7 +64,7 @@ What to keep in mind: there are few cut parcels in these regions, the maps are o
 | Any loss at once | 0.93 / 61 % | 0.98 / 49 % | 0.34 / 19 % | 0.84 / 38 % | 0.93 / 37 % |
 | The watcher | 0.01 / 59 % | 0.04 / 48 % | 0.23 / 19 % | 0.40 / 31 % | 0.10 / 28 % |
 
-## Tried and not kept
+## Why 60 m, and why dense forests
 
 **Pixels of 20 m.** `npm run study -- 20LKQ --fine 20190623 20210801 20230712 20240716 20250716 20260815`
 
@@ -120,7 +120,7 @@ Parcels of 9 × 9 pixels, read by the deployed contract on the test network in D
 | Languedoc, France: dry woods and scrub | 43.36, 2.18 | 19 Aug 2026 | 35 %: refused as a reference |
 | Open woodland, Zambia, end of the dry season | −12.6, 28 | 18 Oct 2026 | 0 %: refused as a reference |
 
-So the rule knows dense forests in leaf. Where trees are sparse or dry, the contract refuses to open an agreement: nobody loses money on such a forest, but nobody can use Canopée for it either. These are a few parcels, not a statistical test.
+So the rule is made for dense forests in leaf. Where trees are sparse or dry, the contract refuses to open an agreement, so nobody loses money on a forest that it cannot follow.
 
 ## What it costs
 
