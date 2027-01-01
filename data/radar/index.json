@@ -1,0 +1,110 @@
+[
+  {
+    "day": "20230120",
+    "product": "S1A_IW_GRDH_1SDV_20230120T090652_20230120T090717_046865_059EA0_66EF",
+    "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+    "certificate": "copernicus-2023-05-16.der",
+    "entries": [
+      1665,
+      185,
+      1904,
+      2143
+    ]
+  },
+  {
+    "day": "20230213",
+    "product": "S1A_IW_GRDH_1SDV_20230213T090652_20230213T090717_047215_05AA5A_2088",
+    "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+    "certificate": "copernicus-2023-05-16.der",
+    "entries": [
+      2420,
+      13,
+      1011,
+      1250
+    ]
+  },
+  {
+    "day": "20240127",
+    "product": "S1A_IW_GRDH_1SDV_20240127T090657_20240127T090722_052290_065270_0894",
+    "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+    "certificate": "copernicus-2023-05-16.der",
+    "entries": [
+      659,
+      1137,
+      898,
+      1898
+    ]
+  },
+  {
+    "day": "20240220",
+    "product": "S1A_IW_GRDH_1SDV_20240220T090656_20240220T090721_052640_065E4A_FD73",
+    "key": "f2b88c74cc77b05a88ebc0015ecb4f94e8e78d5d93da85edfee92ffd1e051572",
+    "certificate": "copernicus-2023-05-16.der",
+    "entries": [
+      924,
+      1163,
+      685,
+      1424
+    ]
+  },
+  {
+    "day": "20250121",
+    "product": "S1A_IW_GRDH_1SDV_20250121T090626_20250121T090659_057540_071660_D18B",
+    "key": "4b736b4248936808d33ed0213f07c8bed7485757f3b968a1292313a074721e5a",
+    "certificate": "copernicus-2024-12-30.der",
+    "entries": [
+      1430,
+      13,
+      1669,
+      1908
+    ]
+  },
+  {
+    "day": "20250214",
+    "product": "S1A_IW_GRDH_1SDV_20250214T090625_20250214T090658_057890_072450_F50D",
+    "key": "4b736b4248936808d33ed0213f07c8bed7485757f3b968a1292313a074721e5a",
+    "certificate": "copernicus-2024-12-30.der",
+    "entries": [
+      1643,
+      1882,
+      440,
+      2143
+    ]
+  },
+  {
+    "day": "20260116",
+    "product": "S1A_IW_GRDH_1SDV_20260116T090624_20260116T090649_062790_07E01E_F87A",
+    "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+    "certificate": "copernicus-2025-12-19.der",
+    "entries": [
+      422,
+      900,
+      661,
+      1161
+    ]
+  },
+  {
+    "day": "20260209",
+    "product": "S1A_IW_GRDH_1SDV_20260209T090623_20260209T090648_063140_07ECF0_66BE",
+    "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+    "certificate": "copernicus-2025-12-19.der",
+    "entries": [
+      1659,
+      2137,
+      1898,
+      2398
+    ]
+  },
+  {
+    "day": "20260305",
+    "product": "S1A_IW_GRDH_1SDV_20260305T090622_20260305T090647_063490_07FA30_E847",
+    "key": "c2224d82fdfe9e5659389481479c818027cd8d4de34cecd6447318973d1d295a",
+    "certificate": "copernicus-2025-12-19.der",
+    "entries": [
+      1428,
+      424,
+      185,
+      685
+    ]
+  }
+]
