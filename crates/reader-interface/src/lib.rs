@@ -38,7 +38,7 @@ pub trait Reader {
     /// Accepts a new signing key of Copernicus, proved by its web certificate. Open to anyone.
     /// Returns the identifier of the key: the SHA-256 of its modulus.
     ///
-    /// The certificate comes from one of the two pinned authorities, or from the authority of an
+    /// The certificate comes from one of the pinned authorities, or from the authority of an
     /// `intermediate` certificate that one of them signed.
     fn add_certificate(
         env: Env,

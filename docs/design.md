@@ -42,10 +42,10 @@ Copernicus only gives this file to people who have an account. But the public co
 
 Copernicus changes its key every year. There are two ways to add one:
 
-1. `add_certificate`, open to anyone. The certificate must name `trace.dataspace.copernicus.eu`, and one of the two pinned authorities must have issued it, directly or through one intermediate: GeoTrust, which certifies all the receipts so far, or the root that Let's Encrypt uses today (ISRG Root YR), which certifies the website of the same service. The key is *certified*.
-2. `propose_key`, for the administrator only, after a public delay of 14 days. The key is marked *not certified*. This exists because Copernicus could move to a third authority.
+1. `add_certificate`, open to anyone. The certificate must name `trace.dataspace.copernicus.eu`, and one of the three pinned authorities must have issued it, directly or through one intermediate: GeoTrust TLS RSA CA G1, which certified the keys of the receipts from 2023 to 2025; GeoTrust G5 TLS RSA4096 SHA384 2022 CA1, which certifies the key in use since December 2026; or the root that Let's Encrypt uses today (ISRG Root YR), which certifies the website of the same service. The key is *certified*.
+2. `propose_key`, for the administrator only, after a public delay of 14 days. The key is marked *not certified*. This exists because Copernicus could move to another authority, as it did in December 2026: the reader then had to be deployed again.
 
-**A certificate proves more than we need.** It belongs to a website, and the contract accepts it for receipts. For the years so far, both used the same kind of certificate. Since 27 November 2026 the website has one of Let's Encrypt, while the receipts still carry the one of GeoTrust. So whoever holds the private key of that website, or gets a certificate in its name from one of the two authorities, could sign false images, and no key can be withdrawn. We accept this because the next key of the receipts may well come from Let's Encrypt, and nobody should have to ask us to add it. Before real money, a fund should ask Copernicus which keys will sign.
+**A certificate proves more than we need.** It belongs to a website, and the contract accepts it for receipts. For the years so far, both used the same kind of certificate. Since 27 November 2026 the website has one of Let's Encrypt, while the receipts still carry the one of GeoTrust. So whoever holds the private key of that website, or gets a certificate in its name from one of these authorities, could sign false images, and no key can be withdrawn. We accept this because the next key of the receipts may well come from Let's Encrypt, and nobody should have to ask us to add it. Before real money, a fund should ask Copernicus which keys will sign.
 
 A key that is not certified never serves for reference photos. It only counts in an agreement if the payer **and** the community both sign `accept_key`, and it never writes in the memory of lost forests. So the administrator cannot change the result of an agreement alone.
 
@@ -109,7 +109,7 @@ Someone could mark the forest of someone else on purpose, by locking their own m
 ## What remains to trust
 
 - Copernicus, for the images and for its private key.
-- The two pinned certificate authorities, as every browser does, and whoever holds the key of the Copernicus website: see [Whose key?](#whose-key)
+- The three pinned certificate authorities, as every browser does, and whoever holds the key of the Copernicus website: see [Whose key?](#whose-key)
 - The format of the files. It changed in September 2026, and the contract reads both versions. For a third one, the fund and the village have to agree on another reader.
 - The rule. It is simple on purpose, and it can be wrong: a plantation passes, an open woodland does not, a small cut hides in a parcel that only the radar sees.
 - Someone who watches. A loss that nobody shows is paid. The bounty is there for this, images are free, and `npm run watch` finds them.

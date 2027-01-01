@@ -147,7 +147,7 @@ export async function keyId(prover, certificate) {
 
 /**
  * Proves a key of Copernicus to the reader. Anyone can do it: the contract checks that one of its
- * two authorities issued the certificate.
+ * pinned authorities issued the certificate.
  *
  * @param fetchIssuer downloads the certificate of the authority that issued this one
  */

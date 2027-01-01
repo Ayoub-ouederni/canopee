@@ -8,13 +8,18 @@ use crate::{date, rsa, Error, Result};
 
 /// Certificates of the authorities that may vouch for Copernicus. Every computer already trusts
 /// them for the web.
-pub const AUTHORITIES: [&[u8]; 2] = [
+pub const AUTHORITIES: [&[u8]; 3] = [
     // GeoTrust TLS RSA CA G1 signed every key that Copernicus used for its receipts since 2023.
     // From <http://cacerts.geotrust.com/GeoTrustTLSRSACAG1.crt>.
     include_bytes!("geotrust.der"),
     // ISRG Root YR, of Let's Encrypt. The website of the same Copernicus service moved to it in
     // November 2026. From <https://letsencrypt.org/certs/gen-y/root-yr.der>.
     include_bytes!("isrg-root-yr.der"),
+    // GeoTrust G5 TLS RSA4096 SHA384 2022 CA1, of DigiCert. It signed the key that Copernicus uses
+    // for its receipts since December 2026. Its own certificate is signed with SHA-384, by DigiCert
+    // TLS RSA4096 Root G5. From <http://cacerts.digicert.com/GeoTrustG5TLSRSA4096SHA3842022CA1.crt>,
+    // SHA-256 fingerprint 00:30:C6:8C:...:7B:98:2B:61, as on geotrust.com.
+    include_bytes!("geotrust-g5.der"),
 ];
 
 /// Web domain whose key signs the receipts.
@@ -35,6 +40,10 @@ const DNS_NAME: u8 = 0x82;
 /// Algorithm sha256WithRSAEncryption (1.2.840.113549.1.1.11), without parameters.
 const SHA256_RSA: &[u8] =
     &[OBJECT_ID, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b, NULL, 0];
+/// Algorithm sha384WithRSAEncryption (1.2.840.113549.1.1.12), without parameters. Only found in the
+/// certificate of a pinned authority, whose own signature is never checked.
+const SHA384_RSA: &[u8] =
+    &[OBJECT_ID, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0c, NULL, 0];
 /// Algorithm rsaEncryption (1.2.840.113549.1.1.1), without parameters.
 const RSA: &[u8] = &[OBJECT_ID, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, NULL, 0];
 /// subjectAltName, 2.5.29.17
@@ -65,18 +74,33 @@ pub struct Certificate<'a> {
 }
 
 impl<'a> Certificate<'a> {
+    /// Reads a certificate that its issuer signed with SHA-256, the only signature that
+    /// [`Certificate::check_issuer`] can check.
     pub fn parse(der: &'a [u8]) -> Result<Self> {
+        Self::signed_with(der, &[SHA256_RSA])
+    }
+
+    /// Reads one of the [`AUTHORITIES`]. It is trusted as it is, so its issuer may have used SHA-384.
+    fn pinned(der: &'static [u8]) -> Result<Certificate<'static>> {
+        Certificate::signed_with(der, &[SHA256_RSA, SHA384_RSA])
+    }
+
+    fn signed_with(der: &'a [u8], algorithms: &[&[u8]]) -> Result<Self> {
         let mut certificate = Der(der).only(SEQUENCE)?;
         let before = certificate.0;
         let mut fields = Der(certificate.next(SEQUENCE)?);
         let signed = &before[..before.len() - certificate.0.len()];
-        certificate.expect(SEQUENCE, SHA256_RSA)?;
+        let algorithm = certificate.next(SEQUENCE)?;
+        if !algorithms.contains(&algorithm) {
+            return Err(Error::InvalidCertificate);
+        }
         let signature = whole_bytes(certificate.next(BIT_STRING)?)?;
         certificate.end()?;
 
         fields.next(VERSION)?;
         fields.next(INTEGER)?; // serial number
-        fields.expect(SEQUENCE, SHA256_RSA)?;
+                               // The signed part names the algorithm too, and both must agree.
+        fields.expect(SEQUENCE, algorithm)?;
         let issuer = fields.next(SEQUENCE)?;
         let valid_until = Self::last_day(fields.next(SEQUENCE)?)?;
         let subject = fields.next(SEQUENCE)?;
@@ -90,7 +114,7 @@ impl<'a> Certificate<'a> {
     /// The pinned authority that this certificate says it comes from.
     pub fn authority(&self) -> Result<Certificate<'static>> {
         for der in AUTHORITIES {
-            let authority = Certificate::parse(der)?;
+            let authority = Certificate::pinned(der)?;
             if authority.subject == self.issuer {
                 return Ok(authority);
             }

@@ -74,7 +74,7 @@ The explorer marks these eight as failed. That is the point: the network keeps t
 ## How it works
 
 1. **Copernicus signs a receipt** for each image of Sentinel-2 (photos) and Sentinel-1 (radar): the list of its files, with the BLAKE3 hash of each one, under an RSA signature.
-2. **The contract checks the signature.** The certificate of the key comes with the receipt. When Copernicus changes its key, anyone can show the new certificate: the contract checks that it names the Copernicus service, and that one of two pinned public authorities issued it.
+2. **The contract checks the signature.** The certificate of the key comes with the receipt. When Copernicus changes its key, anyone can show the new certificate: the contract checks that it names the Copernicus service, and that one of three pinned public authorities issued it.
 3. **You bring only the useful pieces.** A photo file weighs up to 4 MB, a radar file 870 MB, and a transaction holds 132 KB. The browser cuts out the few kilobytes that show the parcel, with the hashes that tie them to the whole file.
 4. **The contracts open them.** For photos, that means decoding JPEG 2000: we get the same pixels as OpenJPEG. For the radar, it means placing each echo on the map and applying the calibration of the satellite.
 5. **Each pixel is compared with its own past.** On the photo, with its mean on three older photos. On the radar, three passes with six older ones of the same season.
@@ -178,7 +178,7 @@ npm test          # the tools and the server, offline
 - **A loss that nobody shows is paid.** The bounty and the watcher are there for this.
 - **Once less of the forest remains than the advance paid for, the village gains nothing by keeping the rest.** A small advance avoids this.
 - Not every image has a detailed receipt or a file format that the contract knows. In the places that we tried, no photo from January to November 2022 can be used. The format changed in September 2026: the contract reads both.
-- The two pinned authorities are GeoTrust (until November 2027) and the root that Let's Encrypt uses today. For any other one, the administrator of the reader can announce a key, with a public delay of 14 days, and an agreement only uses it if the fund and the village both sign.
+- The three pinned authorities are two of GeoTrust (until November 2027 and until May 2032) and the root that Let's Encrypt uses today. Copernicus already changed authority once, in December 2026, and the contracts had to be deployed again. For any other one, the administrator of the reader can announce a key, with a public delay of 14 days, and an agreement only uses it if the fund and the village both sign.
 - **The contract trusts the certificate of a website.** Someone who steals the key of `trace.dataspace.copernicus.eu`, or gets a certificate in its name, could sign false images: see [the design](docs/design.md#whose-key).
 - **The bounty goes to whoever brings a photo first, not to whoever found it.** Images are public, and so are transactions that wait: someone can copy a proof and send it under their own name. The forest and the village get the same either way.
 - It says nothing about who owns the land, or who should be paid.

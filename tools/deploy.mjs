@@ -72,6 +72,9 @@ const { reader } = openContracts(deployment, options, account);
 
 deployment.keys = [];
 const signers = new Set([...images, ...echoes].map((image) => image.certificate));
+// The key that Copernicus uses since December 2026 signed no image of the demo: newer images need it.
+const LATEST = "copernicus-2026-12-23.der";
+signers.add(LATEST);
 // The website of the same Copernicus service already uses another authority. Its key may sign the
 // receipts one day: the reader accepts it too, through the certificate of an intermediate.
 for (const [file, issuer] of [...[...signers].map((file) => [file]), WEBSITE]) {

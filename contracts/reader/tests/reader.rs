@@ -357,6 +357,20 @@ fn anyone_can_add_a_certified_key() {
     world.read(20260822, LOST);
 }
 
+/// The key that Copernicus uses since December 2026.
+#[test]
+fn the_key_of_the_new_authority_can_be_added() {
+    let world = world();
+    let der = testkit::read("certificates/copernicus-2026-12-23.der");
+    let mut changed = der.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    assert_eq!(world.add(&changed, None), Err(ReaderError::InvalidCertificate));
+
+    let id = world.add(&der, None).unwrap();
+    let key = world.reader.key(&id).unwrap();
+    assert_eq!((key.certified, key.valid_until, key.modulus.len()), (true, 20270709, 512));
+}
+
 /// Copernicus already uses Let's Encrypt for the website of the same service. If it signs receipts
 /// with such a key one day, anyone can add it.
 #[test]

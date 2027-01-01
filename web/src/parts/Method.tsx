@@ -26,9 +26,9 @@ export function Method({ world }: { world: World }) {
           <li>
             <h3>The contract checks the signature</h3>
             <p>
-              It knows the two authorities that certify the servers of Copernicus: GeoTrust and
-              Let’s Encrypt. When Copernicus changes its key, anyone can show the new certificate,
-              and the contract checks it. Nobody has to trust us for that.
+              It knows the public authorities that certify the servers of Copernicus: two of
+              GeoTrust and one of Let’s Encrypt. When Copernicus changes its key, anyone can show
+              the new certificate, and the contract checks it. Nobody has to trust us for that.
             </p>
           </li>
           <li>

@@ -49,8 +49,8 @@ fn the_authority_issued_every_certificate() {
     assert_eq!(authority.valid_until, 20271102);
     assert!(authority.is_authority && !authority.is_for(DOMAIN));
     let mut ends = vec![];
-    for der in certificates() {
-        let certificate = Certificate::parse(&der).unwrap();
+    for der in &certificates()[..4] {
+        let certificate = Certificate::parse(der).unwrap();
         assert_eq!(certificate.authority().unwrap().signed, authority.signed);
         certificate.check_issuer(&authority, &sha256(certificate.signed)).unwrap();
         assert!(certificate.is_for(DOMAIN) && !certificate.is_authority);
@@ -64,8 +64,8 @@ fn the_authority_issued_every_certificate() {
 /// Changing any byte must break either the reading or the signature. A panic would also fail.
 #[test]
 fn a_modified_certificate_is_refused() {
-    let authority = Certificate::parse(AUTHORITIES[0]).unwrap();
     for der in certificates() {
+        let authority = Certificate::parse(&der).unwrap().authority().unwrap();
         for position in 0..der.len() {
             for flip in [0x01, 0x80] {
                 let mut changed = der.clone();
@@ -87,6 +87,25 @@ fn a_modified_certificate_is_refused() {
         longer.push(0);
         assert!(Certificate::parse(&longer).is_err());
     }
+}
+
+/// The key of December 2026 comes from another authority, whose own certificate uses SHA-384.
+#[test]
+fn the_new_authority_issued_the_latest_certificate() {
+    // Only a pinned authority may be signed with SHA-384: anyone else is read strictly.
+    assert_eq!(Certificate::parse(AUTHORITIES[2]).err(), Some(Error::InvalidCertificate));
+    let der = certificates().pop().unwrap();
+    let certificate = Certificate::parse(&der).unwrap();
+    let authority = certificate.authority().unwrap();
+    assert_eq!((authority.modulus.len(), authority.valid_until), (512, 20320525));
+    assert!(authority.is_authority && !authority.is_for(DOMAIN));
+    certificate.check_issuer(&authority, &sha256(certificate.signed)).unwrap();
+    assert!(certificate.is_for(DOMAIN) && !certificate.is_authority);
+    assert_eq!((certificate.modulus.len(), certificate.valid_until), (512, 20270709));
+
+    let old = Certificate::parse(AUTHORITIES[0]).unwrap();
+    let result = certificate.check_issuer(&old, &sha256(certificate.signed));
+    assert_eq!(result, Err(Error::UnknownAuthority));
 }
 
 /// The root of the authority is a different one: a certificate cannot vouch for itself.

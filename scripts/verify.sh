@@ -21,7 +21,7 @@ refuse() { # refuse "what" command...
 }
 
 echo "Authorities pinned in the contract"
-for name in geotrust isrg-root-yr; do
+for name in geotrust geotrust-g5 isrg-root-yr; do
   openssl x509 -inform DER -in "crates/core/src/$name.der" -out "$work/$name.pem"
   openssl x509 -in "$work/$name.pem" -noout -subject | sed 's/^/  /'
   if openssl verify "$work/$name.pem" > /dev/null 2>&1; then
@@ -37,8 +37,10 @@ openssl x509 -inform DER -in data/certificates/lets-encrypt-yr1.der -out "$work/
 # The openssl of macOS has no -partial_chain: it goes up to the root authority of the computer.
 if openssl verify -help 2>&1 | grep -q partial_chain; then
   geotrust=(-partial_chain -trusted "$work/geotrust.pem")
+  g5=(-partial_chain -trusted "$work/geotrust-g5.pem")
 else
   geotrust=(-untrusted "$work/geotrust.pem")
+  g5=(-untrusted "$work/geotrust-g5.pem")
 fi
 for der in data/certificates/*-20*.der; do
   name=$(basename "$der" .der)
@@ -48,6 +50,7 @@ for der in data/certificates/*-20*.der; do
   day=$(date -u -d "$start + 1 day" +%s 2>/dev/null || date -u -j -v+1d -f %Y-%m-%d "$start" +%s)
   case $name in
     lets-encrypt-*) chain=(-CAfile "$work/isrg-root-yr.pem" -untrusted "$work/between.pem") ;;
+    copernicus-2026-12-23) chain=("${g5[@]}") ;;
     *) chain=("${geotrust[@]}") ;;
   esac
   check "$name was issued by an authority of the contract" \
